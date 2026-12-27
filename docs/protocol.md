@@ -78,6 +78,10 @@ Use `marr handoff problem.json --out RUN --brief --quiet` for a trusted host tha
 2. The worker reads `RUN/.marr/handoff/ID/request.json` and atomically renames a completed file to `response.json` beside it. Return `{"request":"ID","worker":"unique-worker-ID","reply":{...}}`. The inner object follows the normal decision protocol. Keep the mailbox private.
 3. Repeat for each new request until the process exits. A stale ID, a repeated worker label within a round or a timeout (default 600 seconds per decision, adjustable with `--wait-seconds`) pauses work. There is no provider fallback. Host labels cannot prove isolation. Authorization, worker lifecycle and metering belong to the host. Unknown costs and tokens remain null.
 
+While a writer holds its private OS lock, `marr audit RUN` reports `running`, a null stop reason and the path to the live tree. A second process cannot resume a live run. Exiting releases the lock even after an abrupt termination. An unfinished run with a recoverable snapshot then reports `paused` and `interrupted`. Checkpoint files alone cannot establish liveness in older releases.
+
+After dispatch, `role_requests` counts attempted calls and `role_decisions` counts decoded replies by role, including decisions later sent back for correction. Timeouts and malformed envelopes can incur charges without producing a decision. Older serial handoffs retain a reply count. Older runs without enough information report null for decisions.
+
 Use `marr audit RUN` to recheck the saved record and see the stop reason, pending stage, roles, provider calls, remaining allowance and any reviewed blocker. Large answers and assumption lists are available by reference. Use `marr replay problem.json RUN` to also compare a successful result to an external copy of its question. Keep private traces local.
 
 ## Local programs

@@ -51,7 +51,7 @@ class Round:
             for key in stats:
                 if key.endswith("_tokens") or key == "cost_usd":
                     stats[key] = None
-            stats["host_decisions"] = len(self.agents.workers)
+            stats["host_decisions"] = sum(c["replied"] for c in self.calls)
         return stats
 
     async def invoke(self, role, ctx, ticket, notify, *, blobs, nodes):
@@ -93,6 +93,7 @@ class Round:
         else:
             # Measure equivalent protocol inputs even when a local adapter uses fewer fields.
             ticket["decision_bytes"] = len(guidance(role, ctx).encode()) + len(encode(ctx))
+        ticket["replied"] = False
         self.calls.append(ticket)
         page = ctx.get("resource")
         if (role == "verifier" and page and "candidate" in ctx
@@ -100,10 +101,15 @@ class Round:
             ticket["witness_bytes"] = page["size"]
         notify("request", ctx)
         if not self.remote:
-            return await asyncio.to_thread(client.ask, role, model, deepcopy(ctx))
+            reply = await asyncio.to_thread(client.ask, role, model, deepcopy(ctx))
+            ticket["replied"] = isinstance(reply, dict)
+            return reply
         envelope = {}
         try:
             envelope = await asyncio.to_thread(client.send, body)
+            reply = client.parse(envelope)
+            ticket["replied"] = True
+            return reply
         finally:
             self.settled.set()
             row = ledger.settle(reservation, model, ticket["agent"], envelope.get("usage"))
@@ -122,4 +128,3 @@ class Round:
                 self.stop = self.stop or f"Token guard reached ({ledger.spent} / {ledger.limit})"
             ticket.update(row)
             notify("usage", row)
-        return client.parse(envelope)

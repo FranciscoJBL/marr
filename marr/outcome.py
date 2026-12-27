@@ -2,15 +2,21 @@
 
 import json
 from collections import Counter
+from pathlib import Path
 
 from .archive import inspect
-from .checkpoints import source
+from .checkpoints import active, source
 from .config import goal
 from .kernel import encode, require
 from .meter import measurements, tickets
 
 
 def audit(directory, expected=None):
+    if active(directory):
+        # Recovery snapshots deliberately represent the state *after* an interruption.
+        # They may also rotate under a reader. Leave the live graph to the monitor.
+        return dict(status="running", stop=None, replayed=False,
+                    tree=str(Path(directory) / "tree.json"))
     path = source(directory)
     report = json.loads((path / "report.json").read_text(encoding="utf-8"))
     require(report["version"] == 5, "Audit requires a v1 archive")
@@ -27,7 +33,18 @@ def audit(directory, expected=None):
     total = [r["usage"]["total_tokens"] for r in previous]
     used, limit = usage["total_tokens"], usage["max_tokens"]
     remaining = max(0, limit - used) if remote and used is not None else None
-    roles = Counter(t["role"] for t in tickets(report))
+    calls = tickets(report)
+    requests = dict(Counter(t["role"] for t in calls))
+    decisions = None
+    if all(type(t.get("replied")) is bool for t in calls):
+        decisions = dict(Counter(t["role"] for t in calls if t["replied"]))
+        if backend == "handoff":
+            require(sum(decisions.values()) == usage["host_decisions"], "Inconsistent host decisions")
+    elif backend == "handoff":
+        # In earlier serial handoffs a failed envelope triggered a pause on the last request.
+        count = usage["host_decisions"]
+        require(type(count) is int and 0 <= count <= len(calls), "Invalid host decision count")
+        decisions = dict(Counter(t["role"] for t in calls[:count]))
     reason = root.get("reason", "")
     category = status
     if status == "paused":
@@ -50,7 +67,7 @@ def audit(directory, expected=None):
     brief = reason if len(reason) <= 800 else reason[:797].rsplit(" ", 1)[0] + "..."
     result = dict(backend=backend, status=status, stop=category, reason=brief,
                   replayed=status == "solved", certificates=len(certificates), round=report["round"],
-                  role_decisions=dict(roles), provider_calls=len(usage["calls"]),
+                  role_requests=requests, role_decisions=decisions, provider_calls=len(usage["calls"]),
                   cost_usd=usage["cost_usd"], tokens_used=used, token_limit=limit if remote else None, tokens_remaining=remaining,
                   all_round_tokens=sum(total) if None not in total else None,
                   repairs=usage["repairs"], redirects=sum(not row["accept"] for row in root.get("stop_reviews", [])),
