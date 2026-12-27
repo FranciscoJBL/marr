@@ -65,6 +65,10 @@ class Round:
             ticket.update(instruction_chars=len(body["messages"][0]["content"]),
                           context_chars=len(body["messages"][1]["content"]))
         self.calls.append(ticket)
+        page = ctx.get("resource")
+        if (role == "verifier" and page and "candidate" in ctx
+                and page["id"] == ctx["candidate"]["evidence_id"]):
+            ticket["witness_bytes"] = page["size"]
         notify("request", ctx)
         if not self.remote:
             return await asyncio.to_thread(client.ask, role, model, deepcopy(ctx))
