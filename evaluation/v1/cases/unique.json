@@ -1,0 +1,24 @@
+{
+  "goal": {
+    "problem": "Is the observation uniquely determined?",
+    "success": "Return 1 if all readings agree and 0 otherwise.",
+    "data": {
+      "values": [
+        1,
+        2,
+        1
+      ],
+      "operation": "unique"
+    },
+    "contract": {
+      "kind": "python",
+      "format": "integer",
+      "predicate": "answer == (1 if min(data['values']) == max(data['values']) else 0)"
+    }
+  },
+  "oracle": {
+    "kind": "python",
+    "format": "integer",
+    "predicate": "answer == 0"
+  }
+}

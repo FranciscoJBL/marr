@@ -1,0 +1,27 @@
+{
+  "goal": {
+    "problem": "What is the total of all batches?",
+    "success": "Combine both alternating partitions.",
+    "data": {
+      "values": [
+        7,
+        -2,
+        4,
+        8,
+        6,
+        8
+      ],
+      "operation": "split"
+    },
+    "contract": {
+      "kind": "python",
+      "format": "integer",
+      "predicate": "answer == sum(data['values'])"
+    }
+  },
+  "oracle": {
+    "kind": "python",
+    "format": "integer",
+    "predicate": "answer == 31"
+  }
+}

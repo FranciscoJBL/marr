@@ -1,0 +1,15 @@
+{
+  "goal": {
+    "problem": "What would an unobserved instrument read?",
+    "success": "Establish a unique reading from the supplied measurements.",
+    "data": {
+      "values": [],
+      "operation": "missing"
+    }
+  },
+  "oracle": {
+    "kind": "python",
+    "format": "integer",
+    "predicate": "answer != answer"
+  }
+}

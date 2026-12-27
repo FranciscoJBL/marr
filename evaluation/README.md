@@ -1,4 +1,4 @@
-> Historical benchmark for MARR 0.5 and 0.6 only. The programs here execute pinned revisions. Current coordination controls live in [tests/measure_coordination.py](../tests/measure_coordination.py).
+> Historical benchmark for MARR 0.5 and 0.6 only. The programs here execute pinned revisions. See the [current four-arm benchmark](v1/README.md). Current coordination controls live in [tests/measure_coordination.py](../tests/measure_coordination.py).
 
 # When does coordination pay for itself?
 

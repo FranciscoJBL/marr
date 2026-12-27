@@ -24,6 +24,11 @@ def main():
     parser = argparse.ArgumentParser(prog="marr", description="Multi-Agent Recursive Research with executable certificates")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(required=True, dest="command")
+    from .campaign import options
+    benchmark = sub.add_parser("benchmark", help="Compare direct, reviewed, cold and warm research")
+    benchmark.add_argument("cases", nargs="+", help="JSON files with a goal and separate scoring oracle")
+    benchmark.add_argument("--repeat", type=int, default=1)
+    options(benchmark)
     reflection = sub.add_parser("reflect", help="Derive testable coordination hypotheses from replayed runs")
     reflection.add_argument("runs", nargs="+", metavar="RESULTS")
     reflection.add_argument("--test", nargs=2, metavar=("CONTROL", "TRIAL"),
@@ -108,6 +113,10 @@ def main():
         if args.command == "findings":
             result, inventory = checked_findings(args.directory)
             print(json.dumps({"root_status": result["status"], **inventory}, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "benchmark":
+            from .benchmark import benchmark as run_benchmark
+            print(json.dumps(run_benchmark(args), indent=2))
             return 0
         if args.command == "reflect":
             from .reflection import reflect
