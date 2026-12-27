@@ -1,5 +1,6 @@
 """Turn candidates into certificates and bind independent reviews to the evidence."""
 
+from .assurance import control
 from .decisions import binding, premises, proof, scalar, text
 from .evidence import assess_review
 from .kernel import encode, require, verify
@@ -53,6 +54,8 @@ def review(engine, n, reply):
         payload = proof(n, example, engine.blobs)
         ok, _ = Verifier().check(payload, Compiler().build(payload))
         require(ok, "Provide an actual false positive or omit counterexample")
+    if engine.agentic and n["id"] == "R" and reply["accept"]:
+        a["negative_control"] = control(n, a, reply, engine.blobs, engine.cfg["limits"]["verify_seconds"])
     if a["dependencies"] and "premises" not in a:
         # A pending review may have been resumed from an original format 5 archive.
         a["premises"] = premises(engine.nodes, a["dependencies"])

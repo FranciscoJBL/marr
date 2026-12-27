@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 
 from .artifacts import relative
+from .handoff import Handoff
+from .assurance import check_stop, control
 from .config import Limits, goal
 from .coordination import fingerprint, hex_id, obligation, target_id
 from .decisions import binding, check_spec, dependency, premises, proof, signature
@@ -80,6 +82,8 @@ def mini(node):
     for a in node["attempts"]:
         label = "Accepted" if a.get("review", {}).get("accept") else "Pending or rejected"
         lines.append(f'- [{label}]({base}{a["file"]}) · {inline(a.get("review", {}).get("reason", a["reason"]))}')
+        if "negative_control" in a:
+            lines.append("  - Rejected control · " + inline(encode(a["negative_control"])))
         for s in a["candidate"]["assumptions"]:
             lines.append("  - Assumption · " + inline(s))
     for event in node["history"]:
@@ -176,11 +180,13 @@ def inspect(result, path):
     for key, n in sorted(nodes.items()):
         path = folder(key)
         require(n["id"] == key and n["status"] in TERMINAL | {"paused", "error"}, "Invalid problem state")
+        if result["settings"].get("agent_review"):
+            check_stop(n)
         if n["status"] == "known":
             require("literature" in n and n["literature"]["confidence"] == "high"
                     and n["literature"]["score"] == 3, "Unreviewed source claim")
         if n["status"] == "paused":
-            require(n.get("next") in ("investigating", "verifying", "literature"), "Invalid pending decision")
+            require(n.get("next") in ("investigating", "verifying", "literature", "assessing"), "Invalid pending decision")
             if n["next"] == "literature":
                 require(n.get("literature", {}).get("score") == 2, "Missing source review material")
         else:
@@ -239,6 +245,8 @@ def inspect(result, path):
                 require(ok and review["by"] == "verifier" and a["by"].startswith("researcher-")
                         and review["binding"] == binding(trial, a), "Review detached from validation")
                 accepted = review["accept"] is True
+                if "negative_control" in a or (accepted and key == "R" and result["settings"].get("agent_review")):
+                    control(n, a, a, blobs, timeout)
             visited.append(a["file"])
         require((n["status"] == "solved") == accepted, "Missing independent acceptance")
         if accepted or n.get("next") == "verifying":
@@ -309,6 +317,10 @@ def profile(cfg, agents, peer_hints):
     public = {k: cfg[k] for k in ("backend", "models", "roles", "limits", "prices",
               "distinct_reviewer_model", "plan_budget") if k in cfg}
     public["peer_hints"] = peer_hints
+    if isinstance(agents, Handoff):
+        public["backend"] = "handoff"
+    if public["backend"] in ("chat", "plan", "handoff"):
+        public["agent_review"] = 1
     if "web" in cfg:
         public["web"] = cfg["web"]
     if hasattr(agents, "fingerprints"):

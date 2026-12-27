@@ -1,6 +1,8 @@
 """Resolve a first run without guessing who pays or silently selecting a remote provider."""
 
+from hashlib import sha256
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 import sys
 
 from .kernel import require
@@ -15,18 +17,36 @@ def resource(name):
     return PACKAGE.parent / {"census": "problems/census-coverage", "agent_skill": ".agents/skills/marr"}[name]
 
 
+# Only the unmodified, previously shipped instructions may be upgraded in place.
+PRIOR_SKILL = "45397108b995b5b48305b97b21c69f399a9b1763f9193b126a7134a95d33e4c0"
+
+
 def install_skill(root):
     text = (resource("agent_skill") / "SKILL.md").read_bytes()
-    files = []
+    files, upgrades = [], {}
     for kind in (".agents", ".claude"):
         path = Path(root) / kind / "skills/marr/SKILL.md"
         require(not any(p.is_symlink() for p in (path, *list(path.parents)[:3])),
                 "Refusing to write through a skill symlink")
         if path.exists():
-            require(path.is_file() and path.read_bytes() == text, f"Existing skill differs at {path}")
+            require(path.is_file(), f"Expected skill file at {path}")
+            before = path.read_bytes()
+            if before != text:
+                require(sha256(before.replace(b"\r\n", b"\n")).hexdigest() == PRIOR_SKILL,
+                        f"Existing skill differs at {path}")
+                upgrades[path] = before
         files.append(path)
     for path in files:
-        if not path.exists():
+        if path in upgrades:
+            with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+                tmp.write(text)
+            staged = Path(tmp.name)
+            try:
+                require(not path.is_symlink() and path.read_bytes() == upgrades[path], "Skill changed during install")
+                staged.replace(path)
+            finally:
+                staged.unlink(missing_ok=True)
+        elif not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("xb") as out:
                 out.write(text)

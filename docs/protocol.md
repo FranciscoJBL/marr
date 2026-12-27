@@ -37,7 +37,7 @@ Evidence can be nonempty text, an object, a list, or a list of existing digest s
 
 A child inherits the supplied data unless the request sets `data`. It may have its own fixed contract. The parent receives summaries and can inspect a complete record by ID. For a validation problem use `{"need":[{"purpose":"validation","why":"The candidate needs a test of optimality."}]}`. A validation child receives the original target and, when available, the parent's `target_candidate`. It returns a method as its answer and a calibration as its contract. A reviewed method can check a retained candidate without another parent decision. It can in turn request validation of that calibration. See [validation](validation.md).
 
-Return `{"dead_end":"The available observations cannot distinguish the alternatives."}` to stop this approach. A parent receives the explanation. A root dead end may be reopened with new resources.
+Return `{"dead_end":"The available observations cannot distinguish the alternatives."}` to stop this approach. A parent receives the explanation. On a model or host run, a root stop first enters `assessing`. The verifier sees the obstacle and recent work. Return `{"accept":false,"reason":"...","next_step":"..."}` to continue in the current round, or `{"accept":true,"reason":"...","missing":"..."}` to record an unresolved blocker. A pause while assessing preserves the pending review. A reviewed dead end may be reopened with new resources. The token budget is a ceiling. Remaining funds alone do not establish a viable next step.
 
 ### Linking existing work
 
@@ -57,6 +57,8 @@ An active dependency is awaited. A solved dependency returns its summary, with `
 
 A passing computation triggers a separate decision with the question, contract, candidate, evidence references, validation result, attachments and dependency summaries. Read more evidence as needed. Explain which relevant failure the method excludes. Challenge a check that merely restates the proposed answer, even if the answer happens to be correct. Return `{"accept":true,"reason":"..."}` or reject with a concrete objection. On rejection, `invalid_method: true` withdraws an unpinned rule and returns it to the researcher with the review reason. An acceptance cannot also flag a method as invalid or submit a counterexample. A `counterexample` must actually pass the challenged check to be retained as a false positive. Treat imported negatives as claims subject to inspection. To overrule disputed negatives, list all their IDs in order under `resolve` and explain the decision. The separate literature phase uses the [consensus protocol](observability.md#search-and-evidence).
 
+When `require_control` is true, acceptance also requires `negative_control`. Recompute the result independently and change a relevant value in the answer. Preserve its type and object keys. MARR substitutes the changed answer into the same contract with the original evidence. Only an explicit failed clause counts. A timeout, an exception, an unchanged answer or another passing value requires correction. Explain why the change should fail. A check that admits a genuinely wrong answer should be rejected. The accepted control is bound to the review and checked again on replay. Earlier archives and local study interfaces remain readable.
+
 ### Correction and retrieval
 
 A malformed response returns a diagnostic in `repair` to its author. If the contract alone failed, `rejected` focuses on that contract and any pending request. Keep the original criterion. Each model call uses the ordinary allowance. Repeated identical work pauses an unmetered deterministic program.
@@ -67,6 +69,16 @@ MARR stores evidence by digest. The working window controls how much supporting 
 - A larger resource defaults to half the window per page so adjacent pages can travel together. Recent pages appear in `previous_resources`, newest first, while they fit. A short `note` on a read carries findings until replaced or the decision ends. Stateless sessions should retain key observations in that note.
 - Add `"artifacts":[{"name":"calculation.txt","text":"..."}]` or use `base64` for binary content. Portable basenames only. Limits are 16 files per reply, 256 KiB each and 16 MiB in total. Files stay inert.
 - Search is opt-in. Send `{"search":"public query"}` by itself. See [retrieval and privacy](observability.md).
+
+## Host-managed workers
+
+Use `marr handoff problem.json --out RUN --brief --quiet` for a trusted host that can start fresh, isolated agents and manage its own usage. This opt-in transport starts no provider, allows no web retrieval and waits serially. It cannot enforce a provider token or subscription ceiling. Use `marr run` when those controls are required.
+
+1. Watch `RUN/.marr/handoff/pending.json` for a new request ID and role. Dispatch a fresh worker with only that ID's `request.json`, instructions for returning a decision and the resources permitted for that task. Never forward the host conversation.
+2. The worker reads `RUN/.marr/handoff/ID/request.json` and atomically renames a completed file to `response.json` beside it. Return `{"request":"ID","worker":"unique-worker-ID","reply":{...}}`. The inner object follows the normal decision protocol. Keep the mailbox private.
+3. Repeat for each new request until the process exits. A stale ID, a repeated worker label within a round or a timeout (default 600 seconds per decision, adjustable with `--wait-seconds`) pauses work. There is no provider fallback. Host labels cannot prove isolation. Authorization, worker lifecycle and metering belong to the host. Unknown costs and tokens remain null.
+
+Use `marr audit RUN` to recheck the saved record and see the stop reason, pending stage, roles, provider calls, remaining allowance and any reviewed blocker. Large answers and assumption lists are available by reference. Use `marr replay problem.json RUN` to also compare a successful result to an external copy of its question. Keep private traces local.
 
 ## Local programs
 

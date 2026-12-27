@@ -5,11 +5,17 @@ description: Use MARR to investigate a question using executable checks under a 
 
 # MARR
 
-Work in the user's language. Write project materials in English. In a MARR checkout, read AGENTS.md and CONTRIBUTING.md before editing. Use the installed `marr` command, or `python -m marr` from a trusted checkout. Run `marr --help` to discover the installed interface. If asked for a first run, `marr demo` computes and replays a real census result offline.
+Work in the user's language. Write project materials in English. In a MARR checkout, read AGENTS.md and CONTRIBUTING.md before editing. Use the installed `marr` command, or `python -m marr` from a trusted checkout. Run `marr --help` to discover the installed interface.
+
+## Coordinate a new investigation
+
+The calling chat coordinates. Delegate the question to a fresh researcher and the judgment to a separate verifier. Pass only the question, success criterion, supplied data and constraints. Never forward chat history, unrelated runs or your own proposed answer. The researcher can solve a simple question directly.
+
+For a new problem use `marr run` with authorized model workers. Never substitute the demo, tests, mocks, a self-review or scripted agents. Reserve `marr demo` for an explicit demo and `marr study` for a requested local program study. If a provider cannot run, report the blocker. Do not silently switch modes.
 
 ## Preserve the question
 
-Identify the goal and an observable success criterion. Ask only for missing information that changes the answer or permission to spend. Solve what you can directly. A supported negative answer has equal value. Hypotheses are optional. Treat an unresolved prerequisite or missing validation method as another problem. Preserve any supplied criterion. Link evidence and state assumptions. Explain dead ends and keep partial work. Read previous decisions before resuming.
+Identify the goal and an observable success criterion. Ask only for missing information that changes the answer or permission to spend. A supported negative answer has equal value. Hypotheses are optional. Treat an unresolved prerequisite or missing validation method as another problem. Preserve any supplied criterion. Link evidence and state assumptions. Explain dead ends and keep partial work. Read previous decisions before resuming.
 
 ## Establish the budget
 
@@ -25,13 +31,14 @@ Identify the goal and an observable success criterion. Ask only for missing info
 Use a fresh output directory. Replace placeholders with authorized inputs. Show the question, provider and ceiling before dispatch. Leave unrequested technical parameters to the orchestrator.
 
 ```sh
-marr study STUDY_DIR --out RUN_DIR
-marr run PROBLEM_JSON --provider codex --plan-percent POINTS --max-tokens TOKENS --out RUN_DIR
-marr run PROBLEM_JSON --config PRIVATE_CONFIG --max-tokens TOKENS --out RUN_DIR
+marr run PROBLEM_JSON --provider codex --plan-percent POINTS --max-tokens TOKENS --out RUN_DIR --brief --quiet
+marr run PROBLEM_JSON --config PRIVATE_CONFIG --max-tokens TOKENS --out RUN_DIR --brief --quiet
 ```
 
 Choose one route. For Claude Code substitute `--provider claude`. For a plain-language goal use `--goal "..." --success "..."` instead of a file. Preserve the original input for replay. A fresh budget requires fresh authorization. Never increase spending automatically. Use `--resume RUN_DIR` with a fresh allowance and output directory after authorization.
 
-Read the status, reports, task tree and failed trials. Replay successful evidence. Keep the constructor and independent reviewer separate. A single assistant changing roles cannot certify itself. Report the answer, scope, unresolved assumptions, prediction outcomes, measured tokens, calls, account changes and unknown costs. Include the local report path.
+When using authorized native workers without a provider CLI, use `marr handoff PROBLEM_JSON --out RUN_DIR --brief --quiet` only if the host can isolate fresh contexts and manage spending. Read `RUN_DIR/.marr/handoff/pending.json`. Send only the corresponding request.json path and response protocol to a fresh worker for each decision. Have that worker atomically write response.json beside the request with request ID in `request`, unique worker ID in `worker`, and the decision object in `reply`. Host costs are unknown to MARR.
+
+Start with the checked receipt or `marr audit RUN_DIR`. Inspect relevant findings on demand. Distinguish a reviewed blocker from a pause and a supported negative answer. Report the stop reason and unused allowance. Keep working on feasible alternatives within the authorized round. Never spend to fill the quota. Report the answer, scope, unresolved assumptions, prediction outcomes, measured tokens, calls, account changes and unknown costs. Include the local report path.
 
 When authorized to contribute to MARR, use a separate `research/<slug>` branch per question. Generate the manuscript and PR body with `marr paper` and `marr pr`. Keep credentials, account snapshots and private traces out of public artifacts. Leave integration to human review.

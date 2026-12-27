@@ -51,7 +51,7 @@ async def schedule(engine, root, limits):
                 if len(active) >= limits["max_parallel"]:
                     break
                 key = n["id"]
-                if n["status"] in ("verifying", "literature"):
+                if n["status"] in ("verifying", "literature", "assessing"):
                     owner = "verifier"
                     if owner in occupied:
                         continue

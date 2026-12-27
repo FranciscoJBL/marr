@@ -86,6 +86,8 @@ class Integrity(unittest.TestCase):
             ctx = json.loads(body["messages"][1]["content"])
             role = "verifier" if "phase" in ctx else "researcher"
             reply = Factorization().ask(role, body["model"], ctx)
+            if role == "verifier":
+                reply["negative_control"] = not ctx["candidate"]["answer"]
             return dict(text=encode(reply), usage=dict(prompt_tokens=50, completion_tokens=25))
 
         for provider in ("codex", "claude"):

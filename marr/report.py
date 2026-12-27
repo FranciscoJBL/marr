@@ -32,6 +32,9 @@ def usage_panel(u):
                    f'Repairs accounted for {fmt(u["repair_tokens"])} of the total.</p>'
                    f'<p>MARR supplied {fmt(u["instruction_chars"])} instruction characters and '
                    f'{fmt(u["context_chars"])} context characters.</p>')
+    if "host_decisions" in u:
+        return (f'<p>{fmt(u["host_decisions"])} host decisions. Worker identity, tokens and costs '
+                'are managed by the host and cannot be verified here.</p>' + block("Host decisions", code(u)))
     if "subscription" in u:
         sub = u["subscription"]
         def points(v):

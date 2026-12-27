@@ -72,7 +72,11 @@ def main():
 
     study = sub.add_parser("study", help="Run trusted research programs in a supplied directory")
     study.add_argument("directory")
-    for command in (run, study):
+    host = sub.add_parser("handoff", help="Exchange decisions with isolated workers managed by the host")
+    host.add_argument("problem", help="Problem JSON. Host manages authorization and worker costs")
+    host.add_argument("--wait-seconds", type=int, default=600, help="How long to wait for each worker")
+    for command in (run, study, host):
+        command.add_argument("--brief", action="store_true", help="Return only the checked outcome and accounting")
         command.add_argument("--no-checkpoints", action="store_true",
                              help="Disable private recovery generations during this round")
         command.add_argument("--resume", metavar="RESULTS", help="Continue saved work with a freshly authorized round")
@@ -105,6 +109,8 @@ def main():
     compare.add_argument("before")
     compare.add_argument("after")
     compare.add_argument("--out", required=True, help="New result directory for the comparison")
+    audit = sub.add_parser("audit", help="Recheck a run and explain its outcome and spending")
+    audit.add_argument("directory")
     memory = sub.add_parser("memory", help="Inspect selected archives for disagreements and pin them for reuse")
     memory.add_argument("archives", nargs="+", metavar="RESULTS")
     memory.add_argument("--out", help="New selection file above all chosen runs")
@@ -116,11 +122,15 @@ def main():
         cmd.add_argument("directory")
         if mode == "pin":
             cmd.add_argument("destination")
-    args = parser.parse_args(None if len(sys.argv) > 1 else ["demo"])
+    args = parser.parse_args(None if len(sys.argv) > 1 else ["--help"])
     try:
         if args.command == "compare":
             from .comparison import compare
             print(json.dumps(compare(args.before, args.after, Path(args.out)), indent=2))
+            return 0
+        if args.command == "audit":
+            from .outcome import audit
+            print(json.dumps(audit(args.directory), indent=2))
             return 0
         if args.command == "memory":
             print(json.dumps(catalog(args.archives, args.out), indent=2))
@@ -244,7 +254,12 @@ def main():
         else:
             out = Path(args.out or datetime.now().strftime("runs/%Y%m%d-%H%M%S-%f"))
             programs = Researchers(args.directory) if local else None
-            settings = programs.settings() if local else configure(args, read(args.config) if args.config else {})
+            if args.command == "handoff":
+                from .handoff import Handoff
+                if not args.out or args.wait_seconds <= 0 or args.web_config:
+                    parser.error("Handoff requires --out, positive --wait-seconds and retrieval off")
+                programs = Handoff(out, args.wait_seconds)
+            settings = programs.settings() if programs else configure(args, read(args.config) if args.config else {})
             if args.web_config:
                 settings["web"] = read(args.web_config)
             if args.trace:
@@ -268,7 +283,7 @@ def main():
                 report = asyncio.run(engine.run(problem))
                 if args.command == "run" and args.problem is None:
                     (out / "problem.json").write_text(json.dumps(problem, ensure_ascii=False, indent=2), encoding="utf-8")
-                if (local or report["status"] != "paused" or args.quiet or not sys.stdin.isatty()
+                if (programs or report["status"] != "paused" or args.quiet or not sys.stdin.isatty()
                         or "token" not in report["root"]["reason"].lower()
                         or report["usage"]["unconfirmed_reservation"]):
                     break
@@ -283,7 +298,9 @@ def main():
                     raise ValueError("Invalid token allowance. Round remains paused.")
                 settings["limits"]["max_tokens"] = int(more)
                 source, out = out, out.with_name(out.name + "-next")
-            summary = {"mode": report["mode"], "status": report["status"], "reason": report["root"]["reason"],
+            from .outcome import audit
+            receipt = audit(out, problem)
+            summary = {"execution": receipt, "mode": report["mode"], "status": report["status"], "reason": report["root"]["reason"],
                        "answer": report["root"].get("answer"), "usage": report["usage"],
                        "round": report["round"], "basis": report["root"].get("origin"),
                        "hypotheses": report["root"]["hypotheses"], "graph": str(out / "graph.json"),
@@ -300,6 +317,8 @@ def main():
                 summary["resume"] = f"Supply --resume {out} with a new output directory and explicit round budget."
             if args.command == "run" and args.problem is None:
                 summary["problem"] = str(out / "problem.json")
+            if args.brief:
+                summary = receipt
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return {"solved": 0, "known": 2, "dead_end": 3, "paused": 5, "verified": 0, "conditional": 2}.get(summary.get("status"), 0)
     except (Exhausted, OSError, subprocess.CalledProcessError, ValueError, RuntimeError, KeyError, TypeError, AttributeError, IndexError, SyntaxError, RecursionError) as exc:

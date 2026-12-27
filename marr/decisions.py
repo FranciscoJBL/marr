@@ -40,12 +40,21 @@ def guidance(role, ctx):
     proposing = role == "researcher" and (ctx.get("level") == 1 or
                                          (not ctx.get("level") and "contract" not in ctx))
     if role == "verifier":
-        if ctx.get("phase") == "literature":
+        if ctx.get("phase") == "obstacle":
+            lines.append('Assess whether to stop. Look for a materially different feasible '
+                         'approach or a way to validate a partial result. If possible return accept false '
+                         'with "next_step". Accept stopping only for a concrete blocker and specify "missing". '
+                         'Remaining tokens are a ceiling. Never infer a negative answer from failed search.')
+        elif ctx.get("phase") == "literature":
             lines.append(LITERATURE_REVIEW)
         else:
             lines.append("Independently check the original criterion, method, evidence and assumptions. "
                          "Explain which relevant failure the check excludes. Accept either supported polarity. "
                          'Reject inadequate checks, including restated results, with "invalid_method":true.')
+        if ctx.get("require_control"):
+            lines.append('Recompute independently. On acceptance give your calculation in reason and a '
+                         'plausible wrong answer of the same type in "negative_control". It must fail the '
+                         'check without raising an error. Reject a weak method with a counterexample.')
         if ctx.get("disputed_negatives"):
             lines.append('Examine disputed negatives. To overrule them include "resolve" listing their IDs in order.')
         lines.append('Give boolean "accept" and a specific "reason".')
@@ -55,7 +64,7 @@ def guidance(role, ctx):
             '(text, object or list). Hypotheses are optional.',
             'If needed, use "need":[{"problem":"...","success":"...","why":"..."}] or '
             '"need":[{"purpose":"validation","why":"..."}] for a missing check. '
-            'Stop a fruitless approach with {"dead_end":"reason"}.'])
+            'Try another viable route after a failed attempt. Report a concrete blocker with {"dead_end":"reason"}.'])
         discovery = "peer" in ctx or ctx.get("resource", {}).get("id") == "tree" or "formats" in ctx
         if discovery and not ctx.get("level"):
             lines.append('Peer hints are leads. Check scope. Link necessary work on the same data with '
@@ -184,6 +193,8 @@ def binding(node, attempt):
               attempt["dependencies"]]
     if "premises" in attempt:  # Original format 5 bound local IDs alone.
         fields.append(attempt["premises"])
+    if "negative_control" in attempt:
+        fields.append({"negative_control": attempt["negative_control"]})
     if "source" in attempt:
         fields.append({"source": attempt["source"]})
     return fingerprint(fields)
