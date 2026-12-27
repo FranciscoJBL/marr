@@ -24,9 +24,11 @@ The research unit is a problem. The runtime enforces boundaries that have to hol
 
 ## Timing and discovery
 
-A ready decision may start as soon as a compatible slot opens. A slow sibling does not block an unrelated review. The scheduler prioritizes verification, then less recently dispatched problems. A pending reservation can expire into a lower final charge. Wait for settlement before declaring a shortage, and finish processing already admitted replies before checkpointing.
+A ready decision may start as soon as a compatible slot opens. A slow sibling does not block an unrelated review. The scheduler prioritizes verification. Within a role, each parent waiting for only this result adds one decision of priority. Waiting time in dispatched decisions breaks a tie. A new turn starts aging afresh. When two branches both need the same maximum, it can run ahead of a separate minimum. A repeated request for the maximum loses its wait credit. The priority measures waiting decisions. Execution times still need to be measured. A pending reservation can expire into a lower final charge. Wait for settlement before declaring a shortage, and finish processing already admitted replies before checkpointing.
 
-An optional first-turn suggestion uses only the graph of the current run. The researcher decides whether to add a dependency and why. Read the [Anthropic comparison](agent-coordination.md) for the design alternatives, an adverse result and offline measurements.
+An optional first-turn suggestion uses only the graph of the current run. Use `--no-peer-hints` for a control with explicit links still available. The researcher decides whether to add a dependency and why. Read the [Anthropic comparison](agent-coordination.md) for the design alternatives, an adverse result and offline measurements.
+
+A [local memory selection and paired comparison](agent-coordination.md#can-marr-evaluate-its-own-coordination) can test when reuse helps. Disagreements generate review questions. They do not spend research funds or settle the underlying question.
 
 ## Changing these rules
 

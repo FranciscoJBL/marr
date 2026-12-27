@@ -17,9 +17,12 @@ Findings include completed witnesses and reviewed method problems across the gra
 ## Use earlier work
 
 - `--resume RESULTS` restores a paused or abandoned investigation under a fresh allowance. The previous archive stays intact.
+- `marr memory RESULTS ... --out runs/memory.json` saves a local list of selected format 5 archives under the file’s parent directory. `--memory runs/memory.json` loads them for a study or run. Each source is replayed and checked against its fingerprint. Select only archives approved for the destination provider. Keep the list private. The file contains relative paths and fingerprints.
 - `--reuse RESULTS` imports replayed witnesses for matching problems and methods. Each use receives a new check and independent decision. V1 inputs include original evidence by digest.
 - `--reuse-methods RESULTS` offers reviewed methods from matching method problems. It cannot change a pinned rule.
 - `--regressions-from RESULTS/regressions.json` rechecks known false positives. Inspect the records first. Use `--dispute ID` to request independent reconsideration of a specific imported judgment. An unresolved negative blocks the proposed method.
+
+When multiple imports disagree, MARR withholds the affected witnesses. It compares declared assumptions and answers under the same question, data, criterion and rule. For opposite Boolean answers it also checks across methods for the same question. Multiple valid witnesses can exist. Review the source IDs from `marr memory` before choosing a narrower set. A new investigation can compute its own answer independently. Conflicting imported methods also fall back to fresh work. Explicit method and regression imports remain separate choices.
 
 ## Executable methods
 

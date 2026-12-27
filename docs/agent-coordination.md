@@ -2,7 +2,7 @@
 
 **Design review · 27 December 2026 · baseline [3c6e7ae](https://github.com/FranciscoJBL/marr/commit/3c6e7aeca51a1a6bd7eb49f8dcd18c2771fccb06)**
 
-Keep the problem as the unit of work. Make a question discoverable as soon as it exists. Let another researcher explain why it matters and wait on that same question. Let unrelated work continue. Only a reviewed result can become a certified premise.
+Keep the problem as the unit of work. Make a question discoverable as soon as it exists. Let another researcher explain why it matters and wait on that same question. Let unrelated work continue. Only a reviewed result can become a certified premise. The [second iteration](#can-marr-evaluate-its-own-coordination) tests memory and compares the resulting investigations.
 
 In the [census control](#what-changed-in-the-census-controls), two branches used different words for the population of the largest region. One link eliminated a second calculation and a second review. When the researcher ignored the hint, the same design spent more input bytes. That tradeoff shapes the recommendation below.
 
@@ -117,3 +117,42 @@ The [peer tests](../tests/test_peers.py) cover live and completed links, invalid
 - **Long investigations lose relevant work.** Measure missed links before adding a search service. A better ranker can replace the lexical one without changing what a link means. Unrestricted messaging, automatic cross-run imports and a standing planning agent would all introduce costs and trust assumptions the current evidence does not justify.
 
 Human review should focus on whether the first-turn hint earns its input cost in real model runs, and whether users of prior readers can upgrade before exchanging new multi-problem archives. See the [wire protocol](protocol.md#linking-existing-work) for compatibility details.
+
+## Can MARR evaluate its own coordination?
+
+The first paired study caught a real failure. Reusing a whole population split reduced the recorded work from eight decisions to one. The comparison returned `inconclusive`. Only the maximum problem had stated that the supplied census boundaries applied. The original root omitted the qualification, and importing its answer alone lost that information.
+
+The correction collects assumptions from reviewed premises in dependency order. A shared premise contributes each assumption once. The new verifier sees the collected set. With the same comparison rule, the replayed answer and assumptions now match. The [regression test](../tests/test_memory.py) also checks the next generation of reuse.
+
+### Three changes that can be tested separately
+
+1. A selected set of archives becomes persistent memory. A manifest points to immutable runs a researcher chose. Repeated use replays those sources. There is no automatic search over unrelated files. The receiving investigation still needs the exact obligation, including the check, and a new independent review. A candidate carries its evidence and explicit references. The previous run remains the source for the original dependency graph.
+2. Disagreement becomes a question. Two distinct regional counts can both satisfy a request for any region. Even opposite Boolean answers can be valid if each author may choose a different region before testing whether it exceeds the mean. The memory index suppresses automatic transfer and identifies the sources to inspect. The next researcher retains responsibility for the answer. Follow-up work needs its own authorization.
+3. Scheduling uses the number of parents waiting for just one result. Each such parent adds the equivalent of one waiting decision. Older work wins ties within a role. [Two order tests](../tests/test_priority.py) cover both early release and a shared researcher requesting another read while a sibling waits. Neither establishes a latency gain.
+
+### Paired census controls
+
+Run the same current engine on both sides. This isolates the suggestion from the other changes between the main branch and this PR. Automatic suggestions are controlled with `--no-peer-hints` or `Research(..., peer_hints=False)`. The researcher remains free to link existing nodes by ID.
+
+```sh
+PYTHONPATH="$PWD" python tests/measure_coordination.py --pairs
+```
+
+| Intervention | Decisions | Decision input bytes | Paired verdict |
+| --- | ---: | ---: | --- |
+| Enable a suggestion the researcher follows | 10 → 8 | 15,670 → 13,226 | Lower |
+| Enable the same suggestion when ignored | 10 → 10 | 15,670 → 15,964 | Higher |
+| Reuse an existing maximum with suggestions on | 8 → 7 | 13,226 → 12,566 | Lower |
+| Reuse the complete prior answer | 8 → 1 | 13,226 → 2,115 | Lower |
+
+Both the direct and the split exercises use local programs with zero provider tokens and zero web requests. The policies deliberately exercise the two responses to a hint. Real model behavior remains unmeasured. Preparing the maximum alone cost two calls and 2,616 bytes. Preparing it solely for one use therefore costs nine calls and 15,182 bytes in total. At the observed marginal rates, three uses are needed to save calls and four to save input bytes. Archive replay and comparison also take local compute. Repeating the complete answer measures retrieval and renewed review of the exact same result.
+
+### What the comparison establishes
+
+[The comparison](../marr/comparison/__init__.py) checks both archives and requires the same initial question, criterion, input data and any fixed rule. It sums each investigation’s recorded calls, decision bytes, reported tokens and searches across its funding rounds. The comparison has its own fixed predicate, separate local [researcher](../marr/comparison/researcher.py) and [verifier](../marr/comparison/verifier.py), evidence, report and replayable certificate. It cannot modify the engine, change a budget or merge a proposal.
+
+- `lower` or `higher` requires a strict change in at least one coordinate with none going the other way. `mixed` records a tradeoff. `equal` records a tie.
+- `inconclusive` preserves incomplete work, missing measurements and changes in the answer, root check, set of assumptions or recorded settings profiles. The suggestion switch is the deliberate exception to settings equality. A missing cost is represented by -1. Older versions without decision byte counts therefore cannot establish a gain.
+- The report describes the observed pair. Inputs and programs behind a custom Python adapter, provider changes, the cost of creating earlier archives, time, financial cost and correctness outside the checked scope still need separate examination. An identical answer can still be wrong. The archive digest detects changes relative to a trusted fingerprint. It does not establish authorship.
+
+Use the [offline walkthrough](../README.md#test-whether-reuse-helped) to retain a comparison for inspection. To evaluate a proposed policy, hold the programs and data fixed, include unsolved trials and record the cost of building memory separately. A collection of successful pairs alone will overstate usefulness.
