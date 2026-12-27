@@ -16,11 +16,15 @@ def load(path):
     record = json.loads((directory / "report.json").read_text(encoding="utf-8"))
     require(record["version"] == 5, "Reflection needs format 5 results")
     blobs, _ = inspect(record, directory)
+    sizes = {}
     for call in tickets(record):
         if "witness_bytes" in call:
-            node = record["problems"][call["task"]]
-            sizes = {len(blobs[a["candidate"]["evidence"]]) for a in node["attempts"]}
-            require(call["role"] == "verifier" and call["witness_bytes"] in sizes, "Changed witness size")
+            task = call["task"]
+            if task not in sizes:
+                node = record["problems"][task]
+                sizes[task] = {len(blobs[a["candidate"]["evidence"]]) for a in node["attempts"]}
+            require(call["role"] == "verifier" and type(call["witness_bytes"]) is int
+                    and call["witness_bytes"] in sizes[task], "Changed witness size")
     return record
 
 
@@ -38,6 +42,8 @@ def costs(record):
                    or c["total_tokens"] <= 0 for c in usage["calls"])):
         return None
     if usage["total_tokens"] != sum(c["total_tokens"] for c in usage["calls"]):
+        return None
+    if record["status"] == "solved" and not any(c["task"] == "R" and c["role"] == "verifier" for c in calls):
         return None
     result = dict(decisions=len(calls), tokens=usage["total_tokens"], searches=usage["web_searches"])
     if "decision_bytes" in usage:
@@ -112,7 +118,9 @@ def contrasts(records):
                    for m in measures}
             if min(gap.values()) < 0 and max(gap.values()) <= 0:
                 metric = next(k for k in measures if gap[k] < 0)
-                hypothesis = f"Changing {factor} from {control} to {trial} will again reduce {metric}."
+                label = "evidence window" if factor == "evidence_bytes" else "peer suggestions"
+                unit = metric.replace("_", " ")
+                hypothesis = f"Changing the {label} from {control} to {trial} will again reduce {unit}."
                 yield plan(before[0][0], factor, trial, observations, hypothesis, metric)
 
 
@@ -120,6 +128,8 @@ def propose(records):
     """Use only independent, complete observations. A suggestion never becomes an instruction."""
     experiments = {}
     leaves = defaultdict(list)
+    if len(records) == 1 and not any("witness_bytes" in c or "peer" in c for c in tickets(records[0])):
+        return []
     eligible = [(fingerprint(r), r) for r in records if not exclusion(r) and not r["imports"]]
     if len(eligible) > 1:
         for proposal in contrasts(eligible):

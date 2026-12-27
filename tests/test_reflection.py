@@ -151,3 +151,41 @@ class Reflection(unittest.TestCase):
         result, = reflect([a], [b, c])["experiments"]
         self.assertEqual(result["status"], "inconclusive")
         self.assertEqual(result["result"], "trial_uncertain_usage")
+
+    def test_cli_offers_a_plan_at_completion_without_a_new_turn(self):
+        study = self.base / "sum"
+        study.mkdir()
+        (study / "problem.json").write_text(encode(SERIES))
+        (study / "researcher.py").write_text("""
+import json, sys
+n = json.load(sys.stdin)["goal"]["data"]["n"]
+terms = list(range(1, n+1))
+print(json.dumps(dict(answer=sum(terms), evidence=terms, contract=dict(
+    kind="python", format="Sum", predicate="2 * answer == data['n'] * (data['n'] + 1)"))))
+""")
+        (study / "verifier.py").write_text("""
+import json, sys
+ctx = json.load(sys.stdin)
+n = ctx["goal"]["data"]["n"]
+data = ctx["candidate"]
+page = ctx.get("resource")
+expected = json.dumps(list(range(1, n+1)), separators=(",", ":"))
+if not page:
+    decision = dict(read=data["evidence_id"])
+else:
+    end = page["next_offset"]
+    assert page["text"] == expected[page["offset"]:end]
+    if end < len(expected):
+        decision = dict(read=page["id"], offset=end)
+    else:
+        decision = dict(accept=data["answer"] == n*(n+1)//2, reason="Checked series and sum by pairing.")
+print(json.dumps(decision))
+""")
+        out = self.base / "observations"
+        cmd = [sys.executable, "-m", "marr", "study", study, "--evidence-bytes", "32", "--out", out, "--quiet"]
+        summary = json.loads(subprocess.run(cmd, check=True, capture_output=True).stdout)
+        self.assertEqual(summary["usage"]["subagents"], 6)
+        self.assertEqual(summary["experiments"], reflect([out])["experiments"])
+        self.assertEqual(summary["experiments"][0]["design"]["trial"], SIZE)
+        self.assertEqual(summary["usage"]["api_calls"], 0)
+        self.assertEqual(json.loads((out / "report.json").read_text())["settings"]["limits"]["evidence_bytes"], 32)
