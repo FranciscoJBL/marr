@@ -6,7 +6,8 @@ from copy import deepcopy
 from .chat import Chat
 from .config import Exhausted
 from .delivery import deliver
-from .kernel import require
+from .decisions import guidance
+from .kernel import encode, require
 from .meter import Ledger
 from .plans import Plan
 
@@ -32,6 +33,7 @@ class Round:
         if isinstance(self.agents, Plan):
             self.agents.summary(stats)
         repairs = [c for c in self.calls if c["repair"]]
+        stats["decision_bytes"] = sum(c["decision_bytes"] for c in self.calls)
         stats.update(agents=len({c["agent_id"] for c in self.calls}), subagents=len(self.calls),
                      repairs=len(repairs), repair_tokens=None if self.ledger.uncertain else
                      sum(c.get("total_tokens", 0) for c in repairs))
@@ -77,6 +79,10 @@ class Round:
             reservation = ledger.reserve(body)
             ticket.update(instruction_chars=len(body["messages"][0]["content"]),
                           context_chars=len(body["messages"][1]["content"]))
+            ticket["decision_bytes"] = sum(len(m["content"].encode()) for m in body["messages"])
+        else:
+            # Measure equivalent protocol inputs even when a local adapter uses fewer fields.
+            ticket["decision_bytes"] = len(guidance(role, ctx).encode()) + len(encode(ctx))
         self.calls.append(ticket)
         notify("request", ctx)
         if not self.remote:

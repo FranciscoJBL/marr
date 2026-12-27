@@ -28,7 +28,7 @@ class RejectedContract(Invalid):
 
 class Research:
     def __init__(self, settings=None, agents=None, output=None, progress=None, *,
-                 resume=None, reuse=(), reuse_methods=(), regressions=(), dispute=(), memory=None):
+                 resume=None, reuse=(), reuse_methods=(), regressions=(), dispute=(), memory=None, peer_hints=True):
         self.cfg = config({} if settings is None else settings)
         self.round = Round(self.cfg, agents)
         self.out = Path(output) if output else None
@@ -36,6 +36,8 @@ class Research:
         self.progress, self.resume = progress, resume
         self.web = Discovery(self.cfg.get("web", {}))
         self.peers = Peers()
+        require(type(peer_hints) is bool, "Expected boolean peer_hints")
+        self.peer_hints = peer_hints
         self.knowledge = Knowledge()
         self.knowledge.load(reuse, regressions, dispute, reuse_methods, pins=selection(memory))
         self.nodes, self.ids, self.blobs = {}, {}, {}
@@ -452,7 +454,7 @@ class Research:
         self.serial += 1
         call = f"{role}-{self.serial}"
         ctx = self.context(n, role)
-        if role == "researcher" and not n.get("extra"):
+        if self.peer_hints and role == "researcher" and not n.get("extra"):
             hint = self.peers.suggest(n, self.nodes)
             if hint:
                 ctx["peer"] = hint
@@ -629,6 +631,7 @@ class Research:
                      reused_methods=sum("imported_method" in n for n in self.nodes.values()))
         public = {k: self.cfg[k] for k in ("backend", "models", "roles", "limits", "prices",
                   "distinct_reviewer_model", "plan_budget") if k in self.cfg}
+        public["peer_hints"] = self.peer_hints
         if "web" in self.cfg:
             public["web"] = self.cfg["web"]
         if hasattr(self.round.agents, "fingerprints"):

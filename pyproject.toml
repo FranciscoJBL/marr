@@ -20,7 +20,7 @@ Issues = "https://github.com/FranciscoJBL/marr/issues"
 marr = "marr.__main__:main"
 
 [tool.setuptools]
-packages = ["marr", "marr.assets", "marr.agent_skill"]
+packages = ["marr", "marr.comparison", "marr.assets", "marr.agent_skill"]
 include-package-data = false
 
 [tool.setuptools.package-dir]
