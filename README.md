@@ -6,7 +6,7 @@ MARR 1.0 uses two roles. The researcher owns the problem and its dependencies. A
 
 **Python 3.11+ · MIT · Standard-library core**
 
-[Architecture](docs/architecture.md) · [Protocol](docs/protocol.md) · [Validation](docs/validation.md) · [Monitor](docs/observability.md) · [Budget](docs/subscriptions.md) · [Contribute](CONTRIBUTING.md) · [Studies](problems/README.md)
+[Architecture](docs/architecture.md) · [Protocol](docs/protocol.md) · [Validation](docs/validation.md) · [Monitor](docs/observability.md) · [Budget](docs/subscriptions.md) · [Contribute](CONTRIBUTING.md) · [Studies](problems/README.md) · [Benchmark](evaluation/v1/README.md)
 
 ## Try it offline
 

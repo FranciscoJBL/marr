@@ -119,9 +119,11 @@ def graph(nodes):
                 "parents": n["parents"], "level": n["level"], "hypotheses": n["hypotheses"]} for k, n in nodes.items()}
 
 
-def write(result, out, blobs):
-    for ref, data in blobs.items():
-        (out / "knowledge" / ref).write_bytes(data)
+def write(result, out, blobs, *, linked=None):
+    from .observe import atomic
+    if linked is None:
+        for ref, data in blobs.items():
+            (out / "knowledge" / ref).write_bytes(data)
     for n in result["problems"].values():
         path = out / folder(n["id"])
         path.mkdir(parents=True, exist_ok=True)
@@ -129,12 +131,16 @@ def write(result, out, blobs):
         for a in n["artifacts"]:
             dest = path / relative(a)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(blobs[a["sha256"]])
+            if linked:
+                linked(out / "knowledge" / a["sha256"], dest)
+            else:
+                dest.write_bytes(blobs[a["sha256"]])
     for name, data in (("findings", result["findings"]), ("graph", graph(result["problems"])),
-                       ("regressions", result["regressions"]), ("report", result)):
+                       ("regressions", result["regressions"])):
         (out / (name + ".json")).write_text(encode(data), encoding="utf-8")
     (out / "events.jsonl").write_text("".join(encode(e) + "\n" for e in result["events"]), encoding="utf-8")
     (out / "report.html").write_text(html(result), encoding="utf-8")
+    atomic(out / "report.json", encode(result))
 
 
 def inspect(result, path):
@@ -272,3 +278,39 @@ def inspect(result, path):
                        ("regressions", result["regressions"])):
         require(read(name + ".json") == encode(data).encode(), "Changed " + name)
     return blobs, visited
+
+
+def run_id():
+    from uuid import uuid4
+    return uuid4().hex
+
+
+def record(engine):
+    """One public schema for the live round, without provider credentials."""
+    root = engine.nodes["R"]
+    usage = engine.round.usage()
+    usage.update(peer_hints=sum("peer" in ticket for ticket in engine.round.calls),
+                 peer_links=sum(event["phase"] == "link" for event in engine.events),
+                 subdivisions=len(engine.nodes)-1, web_searches=engine.web.used, web_provider=engine.web.provider,
+                 withheld=sum(event["phase"] == "withheld" for event in engine.events),
+                 reused=sum("reuse" in n for n in engine.nodes.values()),
+                 reused_methods=sum("imported_method" in n for n in engine.nodes.values()))
+    public = profile(engine.cfg, engine.round.agents, engine.peer_hints)
+    result = dict(version=5, run_id=engine.run_id, mode="research", round=engine.number, previous=engine.previous, serial=engine.serial,
+                  root=root, problems=engine.nodes, knowledge=sorted(engine.blobs), status=root["status"],
+                  usage=usage, settings=public, events=engine.events, findings=index(engine.nodes),
+                  imports=engine.knowledge.imports, regressions=list(engine.knowledge.negatives.values()))
+    result["digest"] = fingerprint(result)
+    return result
+
+
+def profile(cfg, agents, peer_hints):
+    """Only the public evaluation conditions. Never reconstruct credentials from a report."""
+    public = {k: cfg[k] for k in ("backend", "models", "roles", "limits", "prices",
+              "distinct_reviewer_model", "plan_budget") if k in cfg}
+    public["peer_hints"] = peer_hints
+    if "web" in cfg:
+        public["web"] = cfg["web"]
+    if hasattr(agents, "fingerprints"):
+        public.update(backend="study", programs=agents.fingerprints)
+    return public

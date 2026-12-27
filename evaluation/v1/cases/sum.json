@@ -1,0 +1,25 @@
+{
+  "goal": {
+    "problem": "What is the balance?",
+    "success": "Sum all signed entries.",
+    "data": {
+      "values": [
+        1,
+        -7,
+        10,
+        -16
+      ],
+      "operation": "sum"
+    },
+    "contract": {
+      "kind": "python",
+      "format": "integer",
+      "predicate": "answer == sum(data['values'])"
+    }
+  },
+  "oracle": {
+    "kind": "python",
+    "format": "integer",
+    "predicate": "answer == -12"
+  }
+}

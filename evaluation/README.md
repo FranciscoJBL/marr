@@ -1,3 +1,5 @@
+> Historical benchmark for MARR 0.5 and 0.6 only. The programs here execute pinned revisions. See the [current four-arm benchmark](v1/README.md). Current coordination controls live in [tests/measure_coordination.py](../tests/measure_coordination.py).
+
 # When does coordination pay for itself?
 
 On the published [Santiago Metro graph](../problems/metro-interchanges/REPORT.md), a direct exact solver verified both targets in **five role calls**. With a ceiling of 18 calls, a planner that checked capacity first solved the same problem in six. A planner that always requested two children stopped after three calls with no solution. The direct solver used the best algorithm from the start. This is a strong control for a problem with an existing exact method.

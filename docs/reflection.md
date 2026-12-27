@@ -79,3 +79,28 @@ python -m unittest discover -s tests -p 'test_reflection.py' -v
 ```
 
 The finite sum in [the tests](../tests/test_reflection.py) required six decisions with a 32-byte window and three with 64 bytes. A reviewer requesting fixed 16-byte pages required six in both arms. The same prediction received opposite assessments. A separate test derived an intermediate 48-byte window from earlier observations and tested it on a new pair.
+
+## Retain experiments, including negative results
+
+Keep a private, single-writer journal above the run directories. To save a tested design and later consult it, use the following.
+
+```sh
+marr reflect runs/a runs/b --test runs/control runs/trial --history runs/experiments.jsonl --record
+marr reflect runs/a runs/b --history runs/experiments.jsonl
+```
+
+Use `--id ID` if several designs exist. Without `--record`, reflection is read-only. The journal stores relative locations, predictions, controls, measured differences and evidence references. It replays the archives on read, rejects modified observations and refuses a repeated control or trial for the same design. Preserve the archives. Locations and fingerprints can be identifying information.
+
+A negative result lowers priority. Conflicting results ask for investigation, and inconclusive ones call for checking controls. One favorable pair invites replication. Two favorable pairs with no contrary verdict flag a change for human review. These are scheduling suggestions, not significance tests. Only identical designs share a history. MARR never writes an adopted policy from the journal.
+
+## Dispatch a bounded experiment
+
+After making the two census archives above, run the following with trusted local programs.
+
+```sh
+marr experiment runs/a runs/b --study problems/census-coverage --history runs/experiments.jsonl --out runs/pairs --pairs 2
+```
+
+This authorizes two fresh pairs. The command selects an untested prediction or pending replication from the selected archives. Use `--id` to pick a particular design, including one with adverse history. MARR saves `prediction.json` before dispatch, alternates the execution order, replays both arms, records the results and writes `assessment.json`. A proposal for independent review never modifies configuration. Review unfavorable and inconclusive outcomes alongside favorable ones.
+
+The only interventions are evidence window, peer suggestions and importing the selected donor. The operator supplies the programs or provider settings. No commands, endpoints or credential locations are loaded from reports. For remote trials use an explicit matching `--config` and aggregate `--total-tokens` as in the [benchmark](../evaluation/v1/README.md). Inspect the selected questions and any donor evidence before sending them to that provider. Provider endpoints are private and cannot be matched from public archives. Web-enabled trials, percentage budgets and imported counterexamples require manual review. If dispatch stops mid-pair, preserve its archives and investigate the cause before retrying.

@@ -87,3 +87,39 @@ class Ledger:
         return {**stats, "cost_usd": cost, "max_tokens": self.limit, "api_calls": len(self.calls),
                 "unconfirmed_reservation": self.uncertain, "known_tokens": self.spent,
                 "blocked": self.blocked, "calls": self.calls}
+
+
+def tickets(record):
+    usage = record["usage"]
+    return usage.get("local_calls", usage["calls"])
+
+
+def measurements(record):
+    """Reconcile one round for comparison and reflection. Unknown amounts use -1."""
+    from .kernel import require
+    usage, calls = record["usage"], tickets(record)
+    remote = usage["calls"]
+    plan = record["settings"]["backend"] == "plan"
+    require(len(calls) == usage["subagents"], "Inconsistent decision count")
+    require(usage["api_calls"] == (0 if plan else len(remote))
+            and usage.get("plan_calls", 0) == (len(remote) if plan else 0)
+            and not ("local_calls" in usage and (remote or plan)),
+            "Inconsistent provider count")
+    tokens = usage["total_tokens"]
+    if (tokens is None or usage["unconfirmed_reservation"]
+            or any(not c.get("measured") or type(c.get("total_tokens")) is not int
+                   or c["total_tokens"] <= 0 for c in remote)):
+        tokens = -1
+    else:
+        require(type(tokens) is int and tokens == sum(c["total_tokens"] for c in remote),
+                "Inconsistent token total")
+    searches = usage["web_searches"]
+    require(type(searches) is int and searches >= 0, "Invalid search count")
+    result = dict(decisions=len(calls), tokens=tokens, searches=searches)
+    if "decision_bytes" in usage:
+        size = usage["decision_bytes"]
+        require(type(size) is int and all(type(c.get("decision_bytes")) is int and c["decision_bytes"] > 0
+                                          for c in calls) and size == sum(c["decision_bytes"] for c in calls),
+                "Inconsistent input size")
+        result["decision_bytes"] = size
+    return result

@@ -7,6 +7,7 @@ from pathlib import Path
 from ..coordination import fingerprint
 from ..engine import Research
 from ..kernel import encode, require
+from ..meter import measurements
 from ..replay import checked_findings, replay
 from ..study import Researchers
 
@@ -33,13 +34,7 @@ def measurement(record):
         values = [u.get(field) for u in history]
         return sum(values) if all(type(v) is int and v >= 0 for v in values) else -1
 
-    for u in history:
-        calls = u.get("local_calls", u["calls"])
-        require(len(calls) == u["subagents"], "Inconsistent decision count")
-        if "decision_bytes" in u:
-            require(u["decision_bytes"] == sum(c["decision_bytes"] for c in calls), "Inconsistent input size")
-        if u["total_tokens"] is not None:
-            require(u["total_tokens"] == sum(c["total_tokens"] for c in u["calls"]), "Inconsistent token total")
+    readings = [measurements(r) for r in rounds]
 
     root = record["root"]
     assumptions = sorted({s for n in record["problems"].values() if n["status"] == "solved"
@@ -48,9 +43,10 @@ def measurement(record):
                        for r in rounds})
     scope = dict(contract=fingerprint(root.get("contract")), answer=fingerprint(root.get("answer")),
                  assumptions=fingerprint(assumptions), settings=fingerprint(profiles))
-    cost = [total(k) for k in ("subagents", "decision_bytes", "total_tokens", "web_searches")]
-    if any(u["unconfirmed_reservation"] or any(not c.get("total_tokens") for c in u["calls"]) for u in history):
-        cost[2] = -1
+    cost = []
+    for field in ("decisions", "decision_bytes", "tokens", "searches"):
+        values = [r.get(field, -1) for r in readings]
+        cost.append(sum(values) if min(values) >= 0 else -1)
     return dict(run=fingerprint(record), status=record["status"], scope=scope, rounds=len(rounds), cost=cost,
                 hints=total("peer_hints"), links=total("peer_links"), imports=len(set(record["imports"])))
 

@@ -189,3 +189,9 @@ print(json.dumps(decision))
         self.assertEqual(summary["experiments"][0]["design"]["trial"], SIZE)
         self.assertEqual(summary["usage"]["api_calls"], 0)
         self.assertEqual(json.loads((out / "report.json").read_text())["settings"]["limits"]["evidence_bytes"], 32)
+        result = subprocess.check_output([sys.executable, "-m", "marr", "experiment", out,
+                                          "--study", study, "--history", self.base / "experiments.jsonl",
+                                          "--out", self.base / "trial"])
+        report = json.loads(result)
+        self.assertEqual(report["history"]["action"], "replicate")
+        self.assertEqual(report["outcomes"][0]["result"]["decisions"], -3)

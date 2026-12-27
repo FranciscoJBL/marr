@@ -119,3 +119,11 @@ Original format 5 records without the map still replay using their original bind
 Each new report includes a random run ID. Copies retain it, independent trials can share the same timing, and older reports fall back to their content fingerprint. This does not authenticate independence. Search IDs continue across rounds while the search allowance resets. Boolean claim predictions see the same integer encoding as the certificate (1 or 0).
 
 Pending candidates face the current counterexamples before another review. Reauthorize any dispute explicitly with its regression file and ID. A previously accepted dependency that now fails a control requires a new investigation. Replay also checks accepted answers against the archived controls, including explicit resolutions. This can reject previously accepted inconsistent reports. Review historical runs before reuse.
+
+### Unexpected process exit
+
+`marr run` and `marr study` publish a private checkpoint before dispatch. Use the ordinary `--resume ORIGINAL_DIRECTORY --out NEW_DIRECTORY` after confirming the original process has stopped. The new round requires its own explicit provider authorization. Check the account before authorizing another round. An interrupted call may be billed, pending decisions can run again and the previous remote token total stays unknown. The framework does not promise exactly-once dispatch. A present but invalid final report fails validation.
+
+A private generation under `.marr/checkpoints` records pending tasks, completed certificates and the current graph. Unchanged evidence and proofs use hard links where available, with copying as a fallback. The latest pointer changes only after the generation is complete. Recovery runs the ordinary archive checks, including negative controls. Successful completion publishes the final report last and removes the temporary generations. These are process interruption checkpoints. They do not guarantee persistence across power loss or disk failure. Do not share the private directory.
+
+Use `--no-checkpoints` to avoid this extra local I/O. Python callers opt in with `Research(..., checkpoints=True)`. Benchmarks and experiment pairs leave the feature off so a partially recovered trial never masquerades as fresh evidence.

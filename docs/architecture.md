@@ -60,3 +60,15 @@ The two roles may use the same model in separate calls. Model agreement can refl
 The graph belongs to the investigation. Spending authority belongs to one round. An admitted reply can complete a result even if its usage exhausts the budget. Pending decisions are saved with the graph, reports, proof bytes and content-addressed evidence. Resuming validates the prior archive, restores that work and records a new round in a different directory. A paused run is a deliberate checkpoint. Abrupt process termination can interrupt a write.
 
 The [protocol](protocol.md) describes the small decision interface. The [validation guide](validation.md) covers calibration and the limits of a certificate. The [monitor](observability.md) presents recorded decisions and communications without requiring private reasoning.
+
+## Where to make a change
+
+| Question | Implementation | Contract |
+| --- | --- | --- |
+| Which requests refer to one problem? | `graph.py`, `peers.py` | [Dependencies](protocol.md) |
+| Which decisions can run now? | `scheduler.py`, `rounds.py` | [Coordination](coordination.md) |
+| What does a decision mean? | `engine.py`, `decisions.py`, `review.py` | [Validation](validation.md) |
+| What survives a round? | `archive.py`, `recovery.py`, `replay.py` | [Archive and resume](protocol.md#archive-and-resume) |
+| How much work was done? | `meter.py` supplies both comparison and reflection | [Experiments](reflection.md) |
+
+The current archive writer has one record constructor. Historical formats 2–4 are read through `legacy.py` and `tree.py`. Their fixed benchmark and old solver policies stay in [evaluation](../evaluation/README.md).

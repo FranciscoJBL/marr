@@ -6,6 +6,7 @@ import json
 from .config import goal
 from .coordination import fingerprint
 from .kernel import FUNCS, Invalid, bounded, require
+from .methods import ADDITIONAL
 from .validation import METHODS, method
 
 
@@ -79,11 +80,12 @@ def guidance(role, ctx):
     if "formats" in ctx:
         if not proposing:
             lines.append(RULE)
+        lines.extend(adapter.description for adapter in ADDITIONAL.values())
         lines.extend([DETAILS, METHODS["shortest_path"].description,
                       'Add "assumptions" or "refs" as string lists. Attach artifacts as [{"name":"a.txt","text":"..."}] '
                       'or use base64. For known_solution give claim, consensus and support with two retrieved IDs.'])
-    elif ctx.get("contract", {}).get("kind") == "shortest_path":
-        lines.append(METHODS["shortest_path"].description)
+    elif ctx.get("contract", {}).get("kind") in (*ADDITIONAL, "shortest_path"):
+        lines.append(METHODS[ctx["contract"]["kind"]].description)
     return "\n".join(lines)
 
 

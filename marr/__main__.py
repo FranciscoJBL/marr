@@ -24,11 +24,29 @@ def main():
     parser = argparse.ArgumentParser(prog="marr", description="Multi-Agent Recursive Research with executable certificates")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(required=True, dest="command")
+    from .campaign import options
+    benchmark = sub.add_parser("benchmark", help="Compare direct, reviewed, cold and warm research")
+    benchmark.add_argument("cases", nargs="+", help="JSON files with a goal and separate scoring oracle")
+    benchmark.add_argument("--repeat", type=int, default=1)
+    options(benchmark)
+    experiment = sub.add_parser("experiment", help="Run matched trials for one replayed prediction")
+    experiment.add_argument("runs", nargs="+", help="Selected discovery archives")
+    experiment.add_argument("--history", type=Path, required=True, help="Private experiment journal")
+    experiment.add_argument("--id", help="Explicitly select or revisit a design")
+    experiment.add_argument("--pairs", type=int, default=1, help="Number of fresh control/trial pairs")
+    options(experiment)
     reflection = sub.add_parser("reflect", help="Derive testable coordination hypotheses from replayed runs")
     reflection.add_argument("runs", nargs="+", metavar="RESULTS")
     reflection.add_argument("--test", nargs=2, metavar=("CONTROL", "TRIAL"),
                             help="Evaluate the predictions on two fresh archives")
+    reflection.add_argument("--history", help="Recheck this experiment journal and rank proposals")
+    reflection.add_argument("--record", action="store_true", help="Append one tested design to --history")
+    reflection.add_argument("--id", help="Design ID to record when several proposals are present")
     reflection.add_argument("--out", help="New JSON file for the proposals and any paired results")
+    lean = sub.add_parser("lean", help="Export a replayed natural_fold proof for external Lean checking")
+    lean.add_argument("problem")
+    lean.add_argument("directory")
+    lean.add_argument("--out", required=True)
     watch = sub.add_parser("watch", help="Watch live events on a private loopback URL")
     watch.add_argument("directory", help="Run output directory. It may not exist yet.")
     watch.add_argument("--port", type=int, default=0, help="Local port, selected automatically by default")
@@ -55,6 +73,8 @@ def main():
     study = sub.add_parser("study", help="Run trusted research programs in a supplied directory")
     study.add_argument("directory")
     for command in (run, study):
+        command.add_argument("--no-checkpoints", action="store_true",
+                             help="Disable private recovery generations during this round")
         command.add_argument("--resume", metavar="RESULTS", help="Continue saved work with a freshly authorized round")
         command.add_argument("--max-agents", type=int, help="Distinct agent identities across the entire run")
         command.add_argument("--evidence-bytes", type=int, help="Evidence window per decision in source bytes")
@@ -109,9 +129,29 @@ def main():
             result, inventory = checked_findings(args.directory)
             print(json.dumps({"root_status": result["status"], **inventory}, indent=2, ensure_ascii=False))
             return 0
+        if args.command == "experiment":
+            from .trials import experiment as run_experiment
+            print(json.dumps(run_experiment(args), indent=2))
+            return 0
+        if args.command == "lean":
+            from .formal import export
+            print(json.dumps(export(read(args.problem), args.directory, args.out), indent=2))
+            return 0
+        if args.command == "benchmark":
+            from .benchmark import benchmark as run_benchmark
+            print(json.dumps(run_benchmark(args), indent=2))
+            return 0
         if args.command == "reflect":
             from .reflection import reflect
-            report = reflect(args.runs, args.test)
+            from .experiments import annotate, history, record
+            if args.record and not (args.test and args.history):
+                parser.error("--record needs --history and --test")
+            if args.out and Path(args.out).exists():
+                raise FileExistsError(args.out)
+            report = (record(args.history, args.runs, args.test, args.id) if args.record
+                      else reflect(args.runs, args.test))
+            if args.history:
+                annotate(report, history(args.history))
             body = json.dumps(report, indent=2) + "\n"
             if args.out:
                 with Path(args.out).open("x", encoding="utf-8") as stream:
@@ -187,7 +227,8 @@ def main():
             return 0
         local = args.command == "study"
         if args.command == "run" and args.resume and args.problem is None and args.goal is None:
-            problem = read(Path(args.resume) / "report.json")["root"]["goal"]
+            from .checkpoints import source as resume_source
+            problem = read(resume_source(args.resume) / "report.json")["root"]["goal"]
         elif args.command == "run" and args.problem is None:
             problem = {"problem": args.goal or ask("What question should MARR investigate?", "--goal"),
                        "success": args.success or ask("What would count as success?", "--success")}
@@ -216,9 +257,12 @@ def main():
                 print(f"[{e['node']}] {e['phase']} · {e['message']}", file=sys.stderr, flush=True)
 
             source = args.resume
+            if source and not (Path(source) / "report.json").exists():
+                print("Resuming an interrupted dispatch. Pending work may repeat. "
+                      "Reconcile any previous provider charges separately.", file=sys.stderr)
             while True:
                 engine = Research(settings, agents=programs, output=out, progress=None if args.quiet else log,
-                                  resume=source, reuse=args.reuse, reuse_methods=args.reuse_methods,
+                                  checkpoints=not args.no_checkpoints, resume=source, reuse=args.reuse, reuse_methods=args.reuse_methods,
                                   regressions=args.regressions_from, dispute=args.dispute, memory=args.memory,
                                   peer_hints=not args.no_peer_hints)
                 report = asyncio.run(engine.run(problem))
