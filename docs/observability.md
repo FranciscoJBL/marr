@@ -30,6 +30,10 @@ The graph places each problem under its first parent. Dashed links show addition
 | Red | The current approach ended without a solution. |
 | Amber | A pending decision can be resumed with fresh authority. |
 
+## Shared work
+
+In `report.json`, `usage.peer_hints` counts suggestions actually delivered during this round. The corresponding agent events record a `peer` ID. `usage.peer_links` counts explicit ID requests that became edges. The `link` events in `events.jsonl` identify the requesting node, source and source status at attachment. Links can also follow manual inspection of the graph. Neither count measures saved calls or proof quality. Existing edges and reviews persist across rounds.
+
 ## Message accounting
 
 Inspect numbered messages by sender, receiver, problem and depth. The journal records requests, replies, dependency handoffs and enabled search traffic. Message counts differ from model invocations. Agent identities are separate from the calls they make. Dependency results return through the next parent context. Use the graph or select a conversation for details.
@@ -61,3 +65,9 @@ The final response may include `known_solution` with `claim`, `consensus` and `s
 The trusted registry maps exact Crossref publisher names or Brave hostnames to organization IDs. Assign aliases the same ID. Two publishers can report the same underlying research. The reviewer must reject that as independent support. Citation counts and the presence of a keyword cannot certify consensus. Insufficient text, uncertainty, conflicts or missing checks prevent the high rating. A high score is an auditable assessment. It cannot guarantee scientific truth, detect every retraction or replace expert review.
 
 In phase `literature` the verifier gets the goal and candidate sources. A local reviewer program must explicitly handle this phase when the study proposes eligible evidence. Return `accept`, `scope_matches`, `consensus`, `independent_support` and `no_conflict` as booleans, a `reason`, and `consensus_excerpt` and `support_excerpt` as matching passages of 16–260 characters. A distinct reviewer invocation can use the same underlying model. Use `distinct_reviewer_model` for additional separation. Archived certificate replay does not repeat searches or independently re-establish a consensus judgment.
+
+## Compare two runs offline
+
+`marr compare BEFORE AFTER --out NEW_DIRECTORY` checks the two format 5 archives and produces a third research record. Its input contains counts and fingerprints. Reproduce the comparison from the source archives to check extraction. Replay the output to check the classification on those measurements.
+
+Each admission records `decision_bytes` for the role guidance and canonical JSON decision context. This measures protocol input, even if a local program uses only part of it. Transports, completion text, execution time, archive loading and billing are outside this count. `usage.withheld` counts opportunities where conflicting prior work prevented automatic reuse in this round. Each `withheld` event includes the review question. `usage.reused` counts nodes still carrying a prior witness across the graph, including restored work.

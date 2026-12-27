@@ -11,11 +11,13 @@ from .artifacts import Attachments
 from .chat import BadResponse
 from .config import Exhausted, config, goal
 from .coordination import Knowledge, fingerprint, obligation, target_id
-from .decisions import binding, check_spec, dependency, parse_candidate, proof, signature, text
+from .decisions import binding, check_spec, dependency, parse_candidate, premises, proof, signature, text
 from .delivery import page
 from .evidence import Discovery, assess_review
 from .kernel import Invalid, encode, require, verify
+from .memory import selection
 from .observe import Monitor, clean
+from .peers import Peers
 from .proof import Compiler, Verifier, digest, proof_path
 from .rounds import Round
 
@@ -26,15 +28,18 @@ class RejectedContract(Invalid):
 
 class Research:
     def __init__(self, settings=None, agents=None, output=None, progress=None, *,
-                 resume=None, reuse=(), reuse_methods=(), regressions=(), dispute=()):
+                 resume=None, reuse=(), reuse_methods=(), regressions=(), dispute=(), memory=None, peer_hints=True):
         self.cfg = config({} if settings is None else settings)
         self.round = Round(self.cfg, agents)
         self.out = Path(output) if output else None
         self.monitor = Monitor(self.out, "research", self.cfg.get("trace", "full"))
         self.progress, self.resume = progress, resume
         self.web = Discovery(self.cfg.get("web", {}))
+        self.peers = Peers()
+        require(type(peer_hints) is bool, "Expected boolean peer_hints")
+        self.peer_hints = peer_hints
         self.knowledge = Knowledge()
-        self.knowledge.load(reuse, regressions, dispute, reuse_methods)
+        self.knowledge.load(reuse, regressions, dispute, reuse_methods, pins=selection(memory))
         self.nodes, self.ids, self.blobs = {}, {}, {}
         self.events, self.previous = [], []
         self.attachments = Attachments()
@@ -83,6 +88,7 @@ class Research:
                  depth=parent["depth"] + 1 if parent else 0, status="investigating",
                  attempts=[], history=[], references=[], artifacts=[], hypotheses=[], started=self.monitor.ms)
         self.nodes[key] = n
+        self.peers.add(n)
         self.ids[signature(n)] = key
         if "contract" in n["goal"]:
             n.update(contract=check_spec(n["goal"]["contract"], n["level"]), origin="input")
@@ -95,10 +101,19 @@ class Research:
 
     def attach(self, parent, requests):
         require(type(requests) is list and requests, "Expected a nonempty need list")
-        prepared = []
+        prepared = {}
         for request in requests:
+            linked = type(request) is dict and "id" in request
+            if linked:
+                source = request["id"]
+                request = self.peers.expand(parent, request, self.nodes)
             spec, why = dependency(parent, request)
-            key = self.ids.get(signature(spec))
+            identity = signature(spec)
+            if identity in prepared:
+                require(not linked and not prepared[identity][-1], "Request each linked dependency once")
+            key = self.ids.get(identity)
+            if linked:
+                require(key == source, "Ambiguous problem ID")
             # A cross-edge is legal unless the proposed dependency already reaches its requester.
             stack, seen = [key] if key else [], set()
             while stack:
@@ -107,15 +122,19 @@ class Research:
                 if k not in seen:
                     seen.add(k)
                     stack.extend(self.nodes[k]["dependencies"])
-            prepared.append((spec, request, why))
-        for spec, request, why in prepared:
-            key = self.ids.get(signature(spec))
+            prepared[identity] = (spec, request, why, linked)
+        for identity, (spec, request, why, linked) in prepared.items():
+            key = self.ids.get(identity)
             child = self.nodes[key] if key else self.add(spec, parent)
             if parent["id"] not in child["parents"]:
                 child["parents"].append(parent["id"])
             parent["dependencies"][child["id"]] = request
+            if linked:
+                self.emit(parent, "link", f"Linked existing problem {key}", source=key, source_status=child["status"])
             self.monitor.message(parent["id"], "handoff", parent["id"], child["id"], {"why": why})
             self.publish(child)
+        # Canonical JSON sorts object keys (P10 before P9). The request order is data.
+        parent["dependency_order"] = list(parent["dependencies"])
         self.remember(parent, "need", "Requested work on unresolved dependencies")
 
     def resource(self, key, offset, length=None):
@@ -227,12 +246,16 @@ class Research:
         if "contract" not in n:
             return
         if "candidate" not in n and not n["attempts"]:
-            reused = self.knowledge.certificates.get(obligation(n))
+            key = obligation(n)
+            if key in self.knowledge.questions and key not in n.get("withheld", []):
+                n.setdefault("withheld", []).append(key)
+                self.remember(n, "withheld", self.knowledge.questions[key])
+            reused = self.knowledge.certificates.get(key)
             if reused:
                 link, value = reused
                 n.setdefault("author", "researcher-1")
                 n["reuse"] = link
-                evidence = self.knowledge.imported_evidence.get(obligation(n))
+                evidence = self.knowledge.imported_evidence.get(key)
                 if evidence:
                     n["candidate"], blobs = evidence
                     for raw in blobs.values():
@@ -265,6 +288,10 @@ class Research:
         a = dict(by=n["author"], passed=ok, reason=reason, sha256=digest(code), file=path,
                  contract=n["contract"], candidate=n["candidate"],
                  dependencies=sorted(k for k in n["dependencies"] if self.nodes[k]["status"] == "solved"))
+        if "reuse" in n:
+            a["source"] = n["reuse"]
+        if a["dependencies"]:
+            a["premises"] = premises(self.nodes, a["dependencies"])
         n["attempts"].append(a)
         self.remember(n, "validate", reason)
         if ok:
@@ -293,6 +320,9 @@ class Research:
             payload = proof(n, example, self.blobs)
             ok, _ = Verifier().check(payload, Compiler().build(payload))
             require(ok, "Provide an actual false positive or omit counterexample")
+        if a["dependencies"] and "premises" not in a:
+            # A pending review may have been resumed from an original format 5 archive.
+            a["premises"] = premises(self.nodes, a["dependencies"])
         a["review"] = dict(accept=reply["accept"], reason=reason, binding=binding(n, a), by="verifier",
                            resolved=reply.get("resolve", []))
         self.remember(n, "review", reason)
@@ -336,6 +366,7 @@ class Research:
             n["extra"] = extra
             return
         if role == "verifier":
+            require("need" not in reply, "Only the researcher can request dependencies")
             self.review(n, reply)
             return
         if "search" in reply:
@@ -423,11 +454,17 @@ class Research:
         self.serial += 1
         call = f"{role}-{self.serial}"
         ctx = self.context(n, role)
+        if self.peer_hints and role == "researcher" and not n.get("extra"):
+            hint = self.peers.suggest(n, self.nodes)
+            if hint:
+                ctx["peer"] = hint
         ticket = dict(agent=call, agent_id=owner, role=role, task=n["id"], decision=n["status"],
                       repair="repair" in ctx)
 
         def notify(kind, value):
             if kind == "request":
+                if "peer" in ctx:
+                    ticket["peer"] = ctx["peer"]["id"]
                 self.monitor.owners[call] = owner
                 self.monitor.message(n["id"], kind, "orchestrator", call, value, call=call)
                 self.emit(n, "agent", f"{owner} · {call}", **ticket)
@@ -447,7 +484,7 @@ class Research:
             if not self.round.remote:
                 state = fingerprint([n["id"], role, reply, ctx.get("candidate"), ctx.get("dependencies"),
                                      ctx.get("contract"), ctx.get("references"), ctx.get("resource"),
-                                     ctx.get("formats"), ctx.get("note"), ctx.get("previous_resources")])
+                                     ctx.get("formats"), ctx.get("note"), ctx.get("previous_resources"), ctx.get("peer")])
                 if state in self.seen:
                     raise Exhausted("Local program repeated the same decision without progress")
                 self.seen.add(state)
@@ -478,7 +515,10 @@ class Research:
         for case in old["regressions"]:
             self.knowledge.negatives.setdefault(case["id"], case)
         for key, n in sorted(self.nodes.items(), key=lambda kv: kv[1]["depth"]):
+            if "dependency_order" in n:
+                n["dependencies"] = {k: n["dependencies"][k] for k in n["dependency_order"]}
             self.ids[signature(n)] = key
+            self.peers.add(n)
             if n["status"] == "paused":
                 n["status"] = n.pop("next")
             elif n["status"] == "dead_end" and key == "R":
@@ -490,6 +530,78 @@ class Research:
         if self.out:
             for name in proofs:
                 (self.out / name).write_bytes((path / name).read_bytes())
+
+    async def schedule(self, root, limits):
+        """Refill free slots on completion. A stop closes admission, not work already paid for."""
+        active, since = {}, {}
+        try:
+            while root["status"] not in archive.TERMINAL:
+                if self.round.stop and active:
+                    await asyncio.gather(*active)
+                    active.clear()
+                busy = {key for key, owner in active.values()}
+                ready, releases = [], {}
+                for key, n in self.nodes.items():
+                    if key in busy or n["status"] in archive.TERMINAL:
+                        continue
+                    pending = [k for k in n["dependencies"] if self.nodes[k]["status"] not in archive.TERMINAL]
+                    if len(pending) == 1:
+                        child = pending[0]
+                        releases[child] = releases.get(child, 0) + 1
+                    if pending:
+                        continue
+                    try:
+                        self.prepare(n)
+                    except (Invalid, SyntaxError, TypeError, RecursionError, ValueError) as exc:
+                        self.correction(n, exc)
+                    self.publish(n)
+                    since.setdefault(key, self.serial)
+                    ready.append(n)
+                if self.round.stop:
+                    for n in self.nodes.values():
+                        if n["status"] not in archive.TERMINAL:
+                            n.update(next=n["status"], status="paused")
+                            self.remember(n, "pause", self.round.stop)
+                            self.publish(n)
+                    return
+                occupied = {owner for key, owner in active.values()}
+                pool = {i for i in range(1, limits["max_agents"]) if f"researcher-{i}" not in occupied}
+
+                def priority(node):
+                    # A parent one result away buys one decision of priority. Age breaks ties.
+                    key = node["id"]
+                    return node["status"] == "investigating", since[key] - releases.get(key, 0), since[key]
+
+                for n in sorted(ready, key=priority):
+                    if len(active) >= limits["max_parallel"]:
+                        break
+                    key = n["id"]
+                    if n["status"] in ("verifying", "literature"):
+                        owner = "verifier"
+                        if owner in occupied:
+                            continue
+                    else:
+                        if not pool:
+                            continue
+                        slot = self.owners.get(key)
+                        if slot is None:
+                            slot = self.owners[key] = min(pool)
+                        if slot not in pool:
+                            continue
+                        pool.remove(slot)
+                        owner = f"researcher-{slot}"
+                    occupied.add(owner)
+                    del since[key]
+                    active[asyncio.create_task(self.turn(n, owner))] = (key, owner)
+                require(active, "No reachable problem")
+                done, _ = await asyncio.wait(active, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    del active[task]
+                    task.result()
+        finally:
+            if active:
+                self.round.stop = self.round.stop or "Dispatch interrupted"
+                await asyncio.gather(*active, return_exceptions=True)
 
     async def run(self, problem):
         require(self.started is None, "Create a fresh Research instance for each round")
@@ -510,55 +622,17 @@ class Research:
         limits = self.cfg["limits"]
         if limits["max_agents"] < 2:
             self.round.stop = "Two independent agents are required"
-        # A worklist keeps graph depth independent of the Python call stack.
-        while root["status"] not in archive.TERMINAL:
-            ready = []
-            for n in list(self.nodes.values()):
-                if n["status"] in archive.TERMINAL:
-                    continue
-                if any(self.nodes[k]["status"] not in archive.TERMINAL for k in n["dependencies"]):
-                    continue
-                try:
-                    self.prepare(n)
-                except (Invalid, SyntaxError, TypeError, RecursionError, ValueError) as exc:
-                    self.correction(n, exc)
-                self.publish(n)
-                ready.append(n)
-            if self.round.stop:
-                for n in self.nodes.values():
-                    if n["status"] not in archive.TERMINAL:
-                        n.update(next=n["status"], status="paused")
-                        self.remember(n, "pause", self.round.stop)
-                        self.publish(n)
-                break
-            require(ready, "No reachable problem")
-            pool = set(range(1, limits["max_agents"]))
-            jobs, reviewing = [], False
-            for n in sorted(ready, key=lambda x: x["status"] == "investigating"):
-                if n["status"] in ("verifying", "literature"):
-                    if reviewing:
-                        continue
-                    owner, reviewing = "verifier", True
-                else:
-                    if not pool:
-                        break
-                    slot = self.owners.get(n["id"])
-                    if slot is None:
-                        slot = self.owners[n["id"]] = min(pool)
-                    if slot not in pool:
-                        continue
-                    pool.remove(slot)
-                    owner = f"researcher-{slot}"
-                jobs.append(self.turn(n, owner))
-                if len(jobs) >= limits["max_parallel"]:
-                    break
-            await asyncio.gather(*jobs)
+        await self.schedule(root, limits)
         usage = self.round.usage()
-        usage.update(subdivisions=len(self.nodes)-1, web_searches=self.web.used, web_provider=self.web.provider,
+        usage.update(peer_hints=sum("peer" in ticket for ticket in self.round.calls),
+                     peer_links=sum(event["phase"] == "link" for event in self.events),
+                     subdivisions=len(self.nodes)-1, web_searches=self.web.used, web_provider=self.web.provider,
+                     withheld=sum(event["phase"] == "withheld" for event in self.events),
                      reused=sum("reuse" in n for n in self.nodes.values()),
                      reused_methods=sum("imported_method" in n for n in self.nodes.values()))
         public = {k: self.cfg[k] for k in ("backend", "models", "roles", "limits", "prices",
                   "distinct_reviewer_model", "plan_budget") if k in self.cfg}
+        public["peer_hints"] = self.peer_hints
         if "web" in self.cfg:
             public["web"] = self.cfg["web"]
         if hasattr(self.round.agents, "fingerprints"):

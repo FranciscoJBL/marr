@@ -320,6 +320,31 @@ class Problems(unittest.TestCase):
         self.assertEqual(len(checked_findings(self.path)[1]["witnesses"]), 9)
         self.assertEqual(replay(Fibonacci.problem(8), self.path)["answer"], 21)
 
+    def test_double_digit_dependency_order_survives_resume_and_replay(self):
+        class PauseOnReorder(Fibonacci):
+            pending = None
+            resumed = None
+
+            def ask(self, role, model, ctx):
+                ids = [c["id"] for c in ctx["dependencies"]]
+                if role == "researcher":
+                    if not self.pending and ids != sorted(ids):
+                        self.pending = (ctx["id"], ids)
+                        raise Exhausted("Pause before consuming an ordered pair")
+                    if self.pending and ctx["id"] == self.pending[0]:
+                        self.resumed = ids
+                return super().ask(role, model, ctx)
+
+        problem, agents = Fibonacci.problem(12), PauseOnReorder()
+        first = self.solve(agents, problem, settings={"limits": {"max_agents": 2}})
+        self.assertEqual(first["status"], "paused")
+        checked_findings(self.path)
+        out = self.dir / "ordered"
+        result = self.solve(agents, problem, output=out, resume=self.path)
+        self.assertEqual(agents.resumed, agents.pending[1])
+        self.assertEqual(len(result["problems"]), 13)
+        self.assertEqual(replay(problem, out)["answer"], 144)
+
     def test_pause_and_resume_without_repeating_a_paid_stage(self):
         r = self.solve(Factorization(enumerate_to=5))
         self.assertEqual(r["status"], "paused")

@@ -16,11 +16,19 @@ The research unit is a problem. The runtime enforces boundaries that have to hol
 
 - A direct solution still goes through executable validation and review. A passing predicate can be too weak. The verifier must examine what the check actually proves.
 - A parent waiting for several findings regains control when each reaches an outcome. A dead end or a citation cannot be counted as an independently verified premise.
-- An identical prerequisite requested by two researchers has one identity. A request that would introduce a cycle returns to its sender for correction. Distinct wording can create distinct problems.
+- An identical prerequisite requested by two researchers has one identity. A request that would introduce a cycle returns to its sender for correction. Distinct wording can create distinct problems. A researcher may instead [link existing work by ID](protocol.md#linking-existing-work).
 - A correction should preserve valid work. A rejected check can be replaced while the candidate stays intact. When the method itself is an unresolved dependency, its investigator can inspect the retained witness.
 - An invalid reply can be repaired while funds remain. The resource boundary still applies when the only remaining work is review.
 - A paid reply is processed before another admission. If only the review remains, a newly authorized round resumes at that decision.
 - The worklist has no research depth or trial cap. The trusted interpreter and file formats have finite input, execution and representation limits. A researcher may need to change methods when a proposed check falls outside them.
+
+## Timing and discovery
+
+A ready decision may start as soon as a compatible slot opens. A slow sibling does not block an unrelated review. The scheduler prioritizes verification. Within a role, each parent waiting for only this result adds one decision of priority. Waiting time in dispatched decisions breaks a tie. A new turn starts aging afresh. When two branches both need the same maximum, it can run ahead of a separate minimum. A repeated request for the maximum loses its wait credit. The priority measures waiting decisions. Execution times still need to be measured. A pending reservation can expire into a lower final charge. Wait for settlement before declaring a shortage, and finish processing already admitted replies before checkpointing.
+
+An optional first-turn suggestion uses only the graph of the current run. Use `--no-peer-hints` for a control with explicit links still available. The researcher decides whether to add a dependency and why. Read the [Anthropic comparison](agent-coordination.md) for the design alternatives, an adverse result and offline measurements.
+
+A [local memory selection and paired comparison](agent-coordination.md#can-marr-evaluate-its-own-coordination) can test when reuse helps. Disagreements generate review questions. They do not spend research funds or settle the underlying question.
 
 ## Changing these rules
 

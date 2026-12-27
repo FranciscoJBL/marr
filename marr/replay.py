@@ -45,13 +45,17 @@ def _complete(source, directory, result):
     return _check(result, directory, partial=False)
 
 
-def checked_findings(directory):
+def checked_findings(directory, *, evidence=None, current=False):
     """Recheck useful units of work without upgrading an incomplete root."""
     directory = Path(directory)
     result = json.loads((directory / "report.json").read_text(encoding="utf-8"))
+    if current:
+        require(result["version"] == 5, "Memory requires format 5 archives")
     if result["version"] == 5:
         from .archive import inspect
-        inspect(result, directory)
+        blobs, _ = inspect(result, directory)
+        if evidence is not None:
+            evidence.update(blobs)
         return result, result["findings"]
     if result["status"] in ("conditional", "verified"):
         _complete(result["root"]["goal"], directory, result)

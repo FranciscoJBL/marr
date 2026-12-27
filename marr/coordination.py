@@ -2,6 +2,7 @@
 
 import json
 import re
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 from .kernel import encode, require
@@ -28,6 +29,19 @@ def hex_id(value):
     return isinstance(value, str) and bool(re.fullmatch("[a-f0-9]{64}", value))
 
 
+def inherited_assumptions(record):
+    """Carry the assumptions of reviewed premises through a shared DAG once per node."""
+    nodes = record["problems"]
+    edges = {row["node"]: row["dependencies"] for row in record["findings"]["witnesses"]}
+    result = {}
+    for key in TopologicalSorter(edges).static_order():
+        terms = dict.fromkeys(nodes[key]["candidate"]["assumptions"])
+        for child in edges[key]:
+            terms.update(dict.fromkeys(result[child]))
+        result[key] = list(terms)
+    return result
+
+
 class Knowledge:
     """A run owns its index. Archive import always passes through certificate replay."""
 
@@ -38,33 +52,100 @@ class Knowledge:
         self.negatives = {}
         self.disputed = set()
         self.imports = []
+        self.variants = {}
+        self.disagreements = {}
+        self.questions = {}
+        self.method_choices = {}
+        self.claims = {}
 
-    def load(self, archives, regressions, disputes, methods=()):
+    def offer(self, link, answer, evidence=None):
+        """Never let archive order decide between different answers or assumptions."""
+        key = link["obligation"]
+        if type(answer) is bool:
+            self.claims.setdefault(link["scope"], {}).setdefault(answer, set()).add(key)
+        assumptions = fingerprint(sorted(set(link["assumptions"])))
+        rows = self.variants.setdefault(key, {})
+        ident = (link["run"], link["node"])
+        rows[ident] = dict(run=link["run"], node=link["node"], answer=fingerprint(answer),
+                           assumptions=assumptions, obligation=key)
+        prior = self.certificates.get(key)
+        if prior and ident >= (prior[0]["run"], prior[0]["node"]):
+            return
+        self.certificates[key] = (link, answer)
+        if evidence:
+            self.imported_evidence[key] = evidence
+        else:
+            self.imported_evidence.pop(key, None)
+
+    def screen(self):
+        # Compare Boolean propositions across methods. Other representations
+        # (a distance versus a path, for example) need the same contract.
+        groups = dict(self.variants)
+        for scope, sides in self.claims.items():
+            if len(sides) == 2:
+                groups[scope] = {}
+                for key in sides[True] | sides[False]:
+                    groups[scope].update(groups.pop(key))
+        for group, variants in groups.items():
+            answers = {v["answer"] for v in variants.values()}
+            if len({v["assumptions"] for v in variants.values()}) > 1:
+                question = "Which assumptions apply to the original question?"
+            elif len(answers) == 1:
+                continue
+            elif answers == {fingerprint(True), fingerprint(False)}:
+                question = "How did opposing answers to the same proposition pass review?"
+            else:
+                question = "Are these distinct valid witnesses or does the check miss a constraint?"
+            self.disagreements[group] = dict(problem=question, sources=[variants[i] for i in sorted(variants)])
+            for key in {v["obligation"] for v in variants.values()}:
+                self.questions[key] = question
+                self.certificates.pop(key, None)
+                self.imported_evidence.pop(key, None)
+
+    def offer_method(self, key, link, rule):
+        choices = self.method_choices.setdefault(key, set())
+        choices.add(fingerprint([rule, sorted(set(link["assumptions"]))]))
+        if len(choices) > 1:
+            self.methods.pop(key, None)
+            return
+        if key in self.methods:
+            prior, _ = self.methods[key]
+            if (link["run"], link["node"]) >= (prior["run"], prior["node"]):
+                return
+        self.methods[key] = (link, rule)
+
+    def load(self, archives, regressions, disputes, methods=(), pins=None, current=False):
         from .replay import checked_findings
         from .tree import entries
         witnesses, rules = list(map(Path, archives)), list(map(Path, methods))
+        pins = pins or {}
+        witnesses.extend(pins)
         for path in dict.fromkeys(witnesses + rules):
-            record, inventory = checked_findings(path)
+            evidence = {}
+            record, inventory = checked_findings(path, evidence=evidence, current=current or path in pins)
             source = fingerprint(record)
+            if path in pins:
+                require(source == pins[path], "Memory archive changed")
             self.imports.append(source)
             if record["version"] == 5:
+                assumptions = inherited_assumptions(record)
                 if path in witnesses:
                     require(inventory["witnesses"], "Archive has no replayable witnesses")
                     for row in inventory["witnesses"]:
                         n = record["problems"][row["node"]]
-                        link = {**row, "run": source}
-                        key = obligation(n)
-                        if key not in self.certificates:
-                            blobs = {ref: (path / "knowledge" / ref).read_bytes() for ref in n["references"]}
-                            require(all(digest(raw) == ref for ref, raw in blobs.items()), "Changed evidence")
-                            self.imported_evidence[key] = (n["candidate"], blobs)
-                            self.certificates[key] = (link, n["answer"])
+                        link = dict(row, run=source, assumptions=assumptions[row["node"]])
+                        candidate = dict(n["candidate"], assumptions=link["assumptions"])
+                        # A repair or an unrelated attachment is not evidence for this answer.
+                        refs = {candidate["evidence"], *candidate["refs"]}
+                        blobs = {ref: evidence[ref] for ref in refs}
+                        self.offer(link, n["answer"], (candidate, blobs))
                 if path in rules:
                     require(inventory["methods"], "No calibrated methods")
                     for row in inventory["methods"]:
                         target = row["target"]
                         n = record["problems"][row["node"]]
-                        self.methods.setdefault(target_id(target), ({**row, "run": source}, n["answer"]))
+                        link = dict(row, run=source, assumptions=assumptions[row["node"]])
+                        self.offer_method(target_id(target), link, n["answer"])
                 continue
             nodes = {n["id"]: n for _, _, n, _ in entries(record["root"])}
             if path in witnesses:
@@ -78,7 +159,8 @@ class Knowledge:
                     n = nodes[row["node"]]
                     link = {"run": source, "node": n["id"], "obligation": obligation(n),
                             "assumptions": row["assumptions"], "dependencies": row["dependencies"]}
-                    self.methods.setdefault(target_id(n), (link, n["contract"]))
+                    self.offer_method(target_id(n), link, n["contract"])
+        self.screen()
         for path in regressions:
             rows = json.loads(Path(path).read_text(encoding="utf-8"))
             require(type(rows) is list, "Expected a regression list")
@@ -98,9 +180,9 @@ class Knowledge:
         if n["status"] != "verified":
             return
         key = obligation(n)
-        origin = {"obligation": key, "run": source, "node": n["id"],
+        origin = {"scope": target_id(n), "obligation": key, "run": source, "node": n["id"],
                   "proof": n["attempts"][-1]["sha256"], **support(n)}
-        self.certificates.setdefault(key, (origin, n["answer"]))
+        self.offer(origin, n["answer"])
 
     def record(self, node, answer, reason):
         target = target_id(node)

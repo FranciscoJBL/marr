@@ -6,7 +6,8 @@ from copy import deepcopy
 from .chat import Chat
 from .config import Exhausted
 from .delivery import deliver
-from .kernel import require
+from .decisions import guidance
+from .kernel import encode, require
 from .meter import Ledger
 from .plans import Plan
 
@@ -25,12 +26,14 @@ class Round:
         self.ledger = Ledger(cfg)
         self.calls = []
         self.stop = None
+        self.settled = asyncio.Event()
 
     def usage(self):
         stats = self.ledger.summary()
         if isinstance(self.agents, Plan):
             self.agents.summary(stats)
         repairs = [c for c in self.calls if c["repair"]]
+        stats["decision_bytes"] = sum(c["decision_bytes"] for c in self.calls)
         stats.update(agents=len({c["agent_id"] for c in self.calls}), subagents=len(self.calls),
                      repairs=len(repairs), repair_tokens=None if self.ledger.uncertain else
                      sum(c.get("total_tokens", 0) for c in repairs))
@@ -58,12 +61,28 @@ class Round:
         def fits():
             return not self.remote or sum(ledger.envelope(client.prepare(role, model, ctx))) <= ledger.available()
 
-        deliver(ctx, blobs, nodes, self.cfg["limits"]["evidence_bytes"], fits)
+        # Held reservations are temporary. Retry the full delivery after settlement
+        # instead of pausing a funded round or losing a page to a temporary shortage.
+        original = deepcopy(ctx) if ledger.reserved else None
+        while True:
+            deliver(ctx, blobs, nodes, self.cfg["limits"]["evidence_bytes"], fits)
+            if not ledger.reserved or fits():
+                break
+            self.settled.clear()
+            await self.settled.wait()
+            if self.stop:
+                raise Exhausted(self.stop)
+            ctx.clear()
+            ctx.update(deepcopy(original), remaining_tokens=ledger.available())
         if self.remote:
             body = client.prepare(role, model, ctx)
             reservation = ledger.reserve(body)
             ticket.update(instruction_chars=len(body["messages"][0]["content"]),
                           context_chars=len(body["messages"][1]["content"]))
+            ticket["decision_bytes"] = sum(len(m["content"].encode()) for m in body["messages"])
+        else:
+            # Measure equivalent protocol inputs even when a local adapter uses fewer fields.
+            ticket["decision_bytes"] = len(guidance(role, ctx).encode()) + len(encode(ctx))
         self.calls.append(ticket)
         notify("request", ctx)
         if not self.remote:
@@ -72,6 +91,7 @@ class Round:
         try:
             envelope = await asyncio.to_thread(client.send, body)
         finally:
+            self.settled.set()
             row = ledger.settle(reservation, model, ticket["agent"], envelope.get("usage"))
             row.update(ticket)
             if plan:

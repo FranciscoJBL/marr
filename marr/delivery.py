@@ -24,6 +24,7 @@ def deliver(ctx, blobs, nodes, window, fits):
     The window counts source bytes. The admission check also includes JSON escaping,
     instructions, provider metadata and output. Leave a reference when an object cannot fit.
     """
+    peer = ctx.pop("peer", None)
     history = ctx.pop("previous_resources", [])
     rejected = ctx.pop("rejected_id", None)
     if rejected:
@@ -59,10 +60,12 @@ def deliver(ctx, blobs, nodes, window, fits):
         nonlocal window
         if size > window:
             return
-        pointer = record[field]
+        pointer = record.get(field)
         record[field] = value
         if fits():
             window -= size
+        elif pointer is None:
+            del record[field]
         else:
             record[field] = pointer
 
@@ -83,3 +86,11 @@ def deliver(ctx, blobs, nodes, window, fits):
         if "answer" in row and row["id"] not in reading:
             value = nodes[row["id"]]["answer"]
             include(row, "answer", value, len(encode(value)))
+    for row in ctx["dependencies"]:
+        node = nodes[row["id"]]
+        if node.get("status") == "solved" and row["id"] not in reading:
+            scope = dict(success=node["goal"]["success"], assumptions=node["candidate"]["assumptions"])
+            include(row, "scope", scope, len(encode(scope)))
+    # A peer is optional, even its instructions cost tokens. Deliver it last and whole.
+    if peer:
+        include(ctx, "peer", peer, len(encode(peer)))

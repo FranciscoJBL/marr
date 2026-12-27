@@ -9,6 +9,7 @@ from . import __version__
 from .config import Exhausted
 from .onboarding import ask, configure, install_skill, resource
 from .engine import Research
+from .memory import catalog
 from .observe import PRIVATE
 from .study import Census, Researchers
 from .paper import manuscript, pull_request
@@ -54,6 +55,9 @@ def main():
         command.add_argument("--max-parallel", type=int, help="Maximum parallel work")
         command.add_argument("--web-config", help="Opt into a bounded web search policy from a JSON file")
         command.add_argument("--trace", choices=("full", "metadata"), help="Record traffic locally, optionally omit bodies")
+        command.add_argument("--no-peer-hints", action="store_true",
+                             help="Disable suggestions while keeping explicit ID links available")
+        command.add_argument("--memory", metavar="FILE", help="Replay a local selection of exact witnesses")
         command.add_argument("--reuse", action="append", default=[], metavar="RESULTS",
                              help="Recheck exact matching witnesses, including completed work in partial archives")
         command.add_argument("--reuse-methods", action="append", default=[], metavar="RESULTS",
@@ -71,6 +75,13 @@ def main():
     pr.add_argument("directory")
     pr.add_argument("--repo", required=True, help="GitHub owner/repo containing the submitted revision")
     pr.add_argument("--revision", help="Full Git commit SHA. Defaults to HEAD")
+    compare = sub.add_parser("compare", help="Run an offline study of two recorded investigations")
+    compare.add_argument("before")
+    compare.add_argument("after")
+    compare.add_argument("--out", required=True, help="New result directory for the comparison")
+    memory = sub.add_parser("memory", help="Inspect selected archives for disagreements and pin them for reuse")
+    memory.add_argument("archives", nargs="+", metavar="RESULTS")
+    memory.add_argument("--out", help="New selection file above all chosen runs")
     findings = sub.add_parser("findings", help="Recheck and list completed work, even in an unfinished run")
     findings.add_argument("directory")
     for mode, desc in [("replay", "Recheck certificates"), ("pin", "Export contract for review")]:
@@ -81,6 +92,13 @@ def main():
             cmd.add_argument("destination")
     args = parser.parse_args(None if len(sys.argv) > 1 else ["demo"])
     try:
+        if args.command == "compare":
+            from .comparison import compare
+            print(json.dumps(compare(args.before, args.after, Path(args.out)), indent=2))
+            return 0
+        if args.command == "memory":
+            print(json.dumps(catalog(args.archives, args.out), indent=2))
+            return 0
         if args.command == "findings":
             result, inventory = checked_findings(args.directory)
             print(json.dumps({"root_status": result["status"], **inventory}, indent=2, ensure_ascii=False))
@@ -186,7 +204,8 @@ def main():
             while True:
                 engine = Research(settings, agents=programs, output=out, progress=None if args.quiet else log,
                                   resume=source, reuse=args.reuse, reuse_methods=args.reuse_methods,
-                                  regressions=args.regressions_from, dispute=args.dispute)
+                                  regressions=args.regressions_from, dispute=args.dispute, memory=args.memory,
+                                  peer_hints=not args.no_peer_hints)
                 report = asyncio.run(engine.run(problem))
                 if args.command == "run" and args.problem is None:
                     (out / "problem.json").write_text(json.dumps(problem, ensure_ascii=False, indent=2), encoding="utf-8")

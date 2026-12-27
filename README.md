@@ -69,6 +69,22 @@ Use `marr watch runs/first` before or during a run for a private live view. Open
 
 Use `marr replay PROBLEM_JSON RESULTS` for a solved question. Use `marr findings RESULTS` to recheck a partial archive. A replay establishes the recorded computation. Human review still matters for the question, data, chosen test and interpretation.
 
+A researcher can [link existing work by ID](docs/protocol.md#linking-existing-work) even while another branch is investigating it. Ready reviews can overlap unrelated work. See the [design comparison and offline measurements](docs/agent-coordination.md) for the costs, limits and archive compatibility.
+
+## Test whether reuse helped
+
+From the repository root, use fresh output names. These commands run offline.
+
+```sh
+python -m marr study problems/census-coverage --out runs/cold
+python -m marr memory runs/cold --out runs/selection.json
+python -m marr study problems/census-coverage --memory runs/selection.json --out runs/warm
+python -m marr compare runs/cold runs/warm --out runs/comparison
+python -m marr replay runs/comparison/problem.json runs/comparison
+```
+
+The second study repeats the check and review. The comparison is a separate, replayable research problem. It compares recorded resource use across all rounds and keeps an unfinished or unmatched pair inconclusive. [Read the measurements and limits](docs/agent-coordination.md#can-marr-evaluate-its-own-coordination) before interpreting the result.
+
 ## Upgrade to 1.0
 
 - Keep `problem`, `success`, optional `data` and optional `contract`. Model roles are now `researcher` and `verifier`. Use `from marr.engine import Research` for the Python entry point.
