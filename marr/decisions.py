@@ -148,12 +148,16 @@ def check_spec(spec, level):
     return spec
 
 
+def scalar(value):
+    return int(value) if type(value) is bool else value
+
+
 def proof(node, candidate, blobs):
     level, spec, value = node["level"], node["contract"], candidate["answer"]
     if level:
         value = lower(value, level - 1)
     elif spec["kind"] == "claim":
-        value = {"value": int(value) if type(value) is bool else value,
+        value = {"value": scalar(value),
                  "evidence": json.loads(blobs[candidate["evidence"]]),
                  "refs": candidate["refs"]}
     if not level:

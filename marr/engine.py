@@ -5,13 +5,14 @@ import copy
 import json
 from pathlib import Path
 import time
+from uuid import uuid4
 
 from . import archive
 from .artifacts import Attachments
 from .chat import BadResponse
 from .config import Exhausted, config, goal
 from .coordination import Knowledge, fingerprint, obligation, target_id
-from .decisions import binding, check_spec, dependency, parse_candidate, premises, proof, signature, text
+from .decisions import binding, check_spec, dependency, parse_candidate, premises, proof, scalar, signature, text
 from .delivery import page
 from .evidence import Discovery, assess_review
 from .kernel import Invalid, encode, require, verify
@@ -19,6 +20,7 @@ from .memory import selection
 from .observe import Monitor, clean
 from .peers import Peers
 from .proof import Compiler, Verifier, digest, proof_path
+from .regressions import challenges, check_accepted
 from .rounds import Round
 
 
@@ -267,17 +269,8 @@ class Research:
         self.validate(n)
 
     def validate(self, n):
-        n["disputes"] = []
-        for case in self.knowledge.cases(n):
-            probe = dict(n["candidate"], answer=case["answer"])
-            payload = proof(n, probe, self.blobs)
-            ok, reason = Verifier().check(payload, Compiler().build(payload))
-            if ok and case["id"] not in self.knowledge.disputed:
-                raise Invalid("Method accepts a recorded counterexample. " + case["reason"])
-            if ok:
-                n["disputes"].append(case)
-            if not ok:
-                require(reason.startswith(("Failed clause:", "Case ")), "Inconclusive regression")
+        n["disputes"] = challenges(n, self.knowledge.cases(n), self.blobs,
+                                     self.cfg["limits"]["verify_seconds"], self.knowledge.disputed)
         payload = proof(n, n["candidate"], self.blobs)
         code = Compiler().build(payload)
         ok, reason = Verifier().check(payload, code, self.cfg["limits"]["verify_seconds"])
@@ -312,7 +305,7 @@ class Research:
             return
         a = n["attempts"][-1]
         require(a["passed"] and "review" not in a, "Review requires an unreviewed passing validation")
-        if reply["accept"] and n.get("disputes"):
+        if reply["accept"] and (n.get("disputes") or "resolve" in reply):
             require(reply.get("resolve") == [c["id"] for c in n["disputes"]],
                     "Explicitly resolve the disputed negatives by ID in resolve, or reject the method")
         if not reply["accept"] and "counterexample" in reply:
@@ -330,7 +323,7 @@ class Research:
             n.update(status="solved", answer=a["candidate"]["answer"])
             for item in n["hypotheses"]:
                 if "check" in item:
-                    prediction = verify(dict(level=0, contract=item["check"], data=n["goal"]["data"], answer=n["answer"]))
+                    prediction = verify(dict(level=0, contract=item["check"], data=n["goal"]["data"], answer=scalar(n["answer"])))
                     item["outcome"] = ("test_passed" if prediction["accepted"] else "test_failed"
                                        if prediction["reason"].startswith("Failed clause:") else "inconclusive")
         else:
@@ -509,6 +502,7 @@ class Research:
         self.blobs, proofs = archive.inspect(old, path)
         self.nodes = old["problems"]
         self.serial = old["serial"]
+        self.web.offset = sum(r["usage"].get("web_searches", 0) for r in [*old["previous"], old])
         self.knowledge.imports.extend(old.get("imports", []))
         self.previous = [*old["previous"], {"digest": old["digest"], "usage": old["usage"],
                                              "status": old["status"], "settings": old["settings"]}]
@@ -523,6 +517,13 @@ class Research:
                 n["status"] = n.pop("next")
             elif n["status"] == "dead_end" and key == "R":
                 n.update(status="investigating", needs_revision=True)
+            cases = self.knowledge.cases(n)
+            if cases and n["status"] == "solved":
+                check_accepted(n, cases, self.blobs, self.cfg["limits"]["verify_seconds"])
+            if n["status"] == "verifying" and (cases or n.get("disputes")):
+                # A review in flight cannot carry an earlier funding round's waivers.
+                n.pop("extra", None)
+                n.update(status="investigating", disputes=[])
             if key == "R":
                 self.remember(n, "resume", "New round authorized. Previous findings retained.")
             self.attachments.total += sum(a["size"] for a in n["artifacts"])
@@ -637,7 +638,7 @@ class Research:
             public["web"] = self.cfg["web"]
         if hasattr(self.round.agents, "fingerprints"):
             public.update(backend="study", programs=self.round.agents.fingerprints)
-        result = dict(version=5, mode="research", round=self.number, previous=self.previous, serial=self.serial,
+        result = dict(version=5, run_id=uuid4().hex, mode="research", round=self.number, previous=self.previous, serial=self.serial,
                       root=root, problems=self.nodes, knowledge=sorted(self.blobs), status=root["status"],
                       usage=usage, settings=public, events=self.events, findings=archive.index(self.nodes),
                       imports=self.knowledge.imports, regressions=list(self.knowledge.negatives.values()))

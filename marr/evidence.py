@@ -63,7 +63,7 @@ class Discovery:
                                               and v.strip() for k, v in registry.items()),
                 "Trusted sources must map exact publishers or hosts to organization IDs")
         self.trusted = {k.casefold(): v.strip().casefold() for k, v in registry.items()}
-        self.used = 0
+        self.used = self.offset = 0
         self.key = None
         if self.provider == "brave":
             self.key = os.getenv(settings.get("key_env", "BRAVE_SEARCH_API_KEY"))
@@ -73,7 +73,7 @@ class Discovery:
         require(self.provider != "off" and self.used < self.limit, "Search allowance exhausted")
         require(type(query) is str and 0 < len(query.strip()) <= 300, "Invalid search query")
         self.used += 1
-        return self.used
+        return self.offset + self.used
 
     def fetch(self, query, number):
         headers = {"Accept": "application/json", "User-Agent": f"MARR/{__version__}"}
@@ -106,6 +106,7 @@ class Discovery:
                 and all(type(v) is str and 0 < len(v.strip()) <= 2000 for v in proposal.values()),
                 "Expected claim and two retrieved reference IDs")
         index = {entry["id"]: entry for group in results for entry in group["items"]}
+        require(len(index) == sum(len(group["items"]) for group in results), "Ambiguous search reference")
         refs = [index[k] for k in (proposal["consensus"], proposal["support"]) if k in index]
         record = {"claim": proposal["claim"], "references": refs, "score": 0, "confidence": "unconfirmed"}
         if not refs or any(r["warning"] for r in refs):

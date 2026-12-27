@@ -9,6 +9,7 @@ from .coordination import fingerprint, hex_id, obligation, target_id
 from .decisions import binding, check_spec, dependency, premises, proof, signature
 from .kernel import encode, require
 from .proof import Compiler, Verifier, digest, proof_path
+from .regressions import check_accepted
 from .report import code, e, inline, usage_panel
 
 TERMINAL = {"solved", "dead_end", "known"}
@@ -145,6 +146,8 @@ def inspect(result, path):
     require(result["digest"] == fingerprint({k: v for k, v in result.items() if k != "digest"}),
             "Run record changed")
     require(nodes["R"]["level"] == 0 and "target" not in nodes["R"], "Changed problem type")
+    if "run_id" in result:
+        require(re.fullmatch("[0-9a-f]{32}", result["run_id"]), "Invalid run identity")
     timeout = Limits.parse(result["settings"]["limits"]).verify_seconds
     files = set()
 
@@ -239,6 +242,7 @@ def inspect(result, path):
             require(n["attempts"] and a["dependencies"] == solved and
                     all(nodes[k]["status"] in TERMINAL for k in n["dependencies"]), "Pending dependencies")
         if accepted:
+            check_accepted(n, result["regressions"], blobs, timeout)
             require(encode(n["answer"]) == encode(a["candidate"]["answer"]) and n["contract"] == a["contract"]
                     and encode(n["candidate"]) == encode(a["candidate"]), "Changed answer or method")
         if n.get("next") == "verifying":
