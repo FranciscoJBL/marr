@@ -83,3 +83,7 @@ gh pr create --repo FranciscoJBL/marr --base main --title "$TITLE" --body-file "
 ```
 
 For a fork, specify `--head YOUR_ACCOUNT:BRANCH` in the PR command. Send the report to the requester. Leave the PR open for a human reviewer and do not enable automatic merging.
+
+### Check a framework change
+
+With Python 3.11+ and the build tools (`python -m pip install 'setuptools>=77' wheel`), run `python tools/check.py`. It runs the suite and paired controls, builds the wheel without fetching dependencies, installs it in a temporary environment and exercises the installed demo, reflection, instructions and comparison outside the checkout. CI uses read-only repository access and requires no model account. Review all executable study code before running a change locally.
