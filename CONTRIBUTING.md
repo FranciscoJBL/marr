@@ -22,7 +22,7 @@ Work from the repository root. [Codex](https://developers.openai.com/codex/guide
 
 A useful first request is “Read AGENTS.md and CONTRIBUTING.md. Inspect the source of my question. Propose a way to verify the answer, a separate review method and a spending limit. Flag any missing permission or evidence before running anything.”
 
-The checkout includes a project skill in both supported discovery paths. Codex and Gemini CLI read `.agents/skills/marr`. Claude Code reads `.claude/skills/marr`. Keep both SKILL.md files identical. A contributor in another project can install the same workflow with `marr skill --install .`.
+The checkout includes a project skill in both supported discovery paths. Codex and Gemini CLI read `.agents/skills/marr`. Claude Code reads `.claude/skills/marr`. Edit `.agents/skills/marr/SKILL.md` and run `python tools/sync_instructions.py` to refresh the Claude discovery copy. The installation test checks both. A contributor in another project can install the same workflow with `marr skill --install .`.
 
 A coding assistant can write or audit programs using its own session. That session is outside MARR accounting. Local Python studies need no model account. The engine can separately use an approved API or an explicit [subscription budget](docs/subscriptions.md). Keep keys, absolute account readings and private traces out of the repository. Disclose other activity that may have affected reported consumption.
 

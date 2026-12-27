@@ -8,7 +8,8 @@ from pathlib import Path
 
 from .archive import inspect
 from .coordination import fingerprint
-from .kernel import require
+from .kernel import Invalid, require
+from .meter import measurements, tickets
 
 
 def load(path):
@@ -28,34 +29,16 @@ def load(path):
     return record
 
 
-def tickets(record):
-    usage = record["usage"]
-    return usage.get("local_calls", usage["calls"])
-
-
 def costs(record):
-    """Validate measurements used for prediction. Never substitute zero for missing usage."""
-    usage, calls = record["usage"], tickets(record)
-    count = len(usage["calls"])
-    plan = record["settings"]["backend"] == "plan"
-    if (len(calls) != usage["subagents"] or usage["unconfirmed_reservation"]
-            or usage["api_calls"] != (0 if plan else count)
-            or usage.get("plan_calls", 0) != (count if plan else 0)
-            or any(not c.get("measured") or type(c.get("total_tokens")) is not int
-                   or c["total_tokens"] <= 0 for c in usage["calls"])):
+    """A prediction requires reconciled usage and an actual root review."""
+    try:
+        result = measurements(record)
+    except Invalid:
         return None
-    if usage["total_tokens"] != sum(c["total_tokens"] for c in usage["calls"]):
+    if record["status"] == "solved" and not any(
+            c["task"] == "R" and c["role"] == "verifier" for c in tickets(record)):
         return None
-    if record["status"] == "solved" and not any(c["task"] == "R" and c["role"] == "verifier" for c in calls):
-        return None
-    result = dict(decisions=len(calls), tokens=usage["total_tokens"], searches=usage["web_searches"])
-    if "decision_bytes" in usage:
-        if not all(type(c.get("decision_bytes")) is int and c["decision_bytes"] > 0 for c in calls):
-            return None
-        if usage["decision_bytes"] != sum(c["decision_bytes"] for c in calls):
-            return None
-        result["decision_bytes"] = usage["decision_bytes"]
-    return result if all(type(v) is int and v >= 0 for v in result.values()) else None
+    return result if min(result.values()) >= 0 else None
 
 
 def exclusion(record):
