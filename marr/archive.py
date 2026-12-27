@@ -6,7 +6,7 @@ from pathlib import Path
 from .artifacts import relative
 from .config import Limits, goal
 from .coordination import fingerprint, hex_id, obligation, target_id
-from .decisions import binding, check_spec, dependency, proof, signature
+from .decisions import binding, check_spec, dependency, premises, proof, signature
 from .kernel import encode, require
 from .proof import Compiler, Verifier, digest, proof_path
 from .report import code, e, inline, usage_panel
@@ -210,6 +210,8 @@ def inspect(result, path):
             trial = dict(n, contract=a["contract"])
             require(set(a["dependencies"]) <= n["dependencies"].keys()
                     and re.fullmatch(r"researcher-[1-9][0-9]*", a["by"]), "Invalid validation provenance")
+            if "premises" in a:
+                require(a["premises"] == premises(nodes, a["dependencies"]), "Changed reviewed premise")
             payload = proof(trial, candidate, blobs)
             require(Compiler().build(payload) == code_bytes, "Certificate differs from candidate")
             ok, _ = Verifier().check(payload, code_bytes, timeout)
@@ -221,9 +223,11 @@ def inspect(result, path):
                 accepted = review["accept"] is True
             visited.append(a["file"])
         require((n["status"] == "solved") == accepted, "Missing independent acceptance")
+        if accepted or n.get("next") == "verifying":
+            solved = sorted(k for k in n["dependencies"] if nodes[k]["status"] == "solved")
+            require(n["attempts"] and a["dependencies"] == solved and
+                    all(nodes[k]["status"] in TERMINAL for k in n["dependencies"]), "Pending dependencies")
         if accepted:
-            require(a["dependencies"] == sorted(k for k in n["dependencies"] if nodes[k]["status"] == "solved")
-                    and all(nodes[k]["status"] in TERMINAL for k in n["dependencies"]), "Pending dependencies")
             require(encode(n["answer"]) == encode(a["candidate"]["answer"]) and n["contract"] == a["contract"]
                     and n["candidate"] == a["candidate"], "Changed answer or method")
         if n.get("next") == "verifying":

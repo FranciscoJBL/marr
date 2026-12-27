@@ -55,6 +55,10 @@ def guidance(role, ctx):
             'If needed, use "need":[{"problem":"...","success":"...","why":"..."}] or '
             '"need":[{"purpose":"validation","why":"..."}] for a missing check. '
             'Stop a fruitless approach with {"dead_end":"reason"}.'])
+        discovery = "peer" in ctx or ctx.get("resource", {}).get("id") == "tree" or "formats" in ctx
+        if discovery and not ctx.get("level"):
+            lines.append('Peer hints are leads. Check scope. Link necessary work on the same data with '
+                         '"need":[{"id":"P1","why":"..."}]. Only solved dependencies support claims.')
         if ctx.get("level"):
             lines.append('Return a method for target as "answer" and calibrate it with "contract". ' + CASES)
             if ctx["level"] > 1:
@@ -157,9 +161,24 @@ def proof(node, candidate, blobs):
     return {"level": level, "data": node["goal"]["data"], "contract": lower(spec, level), "answer": value}
 
 
+def premises(nodes, keys):
+    """Bind each solved premise to its own reviewed question, check, witness and premises."""
+    result = {}
+    for key in keys:
+        child = nodes[key]
+        require(child["status"] == "solved" and child["attempts"], "Expected a solved premise")
+        review = child["attempts"][-1].get("review", {})
+        require(review.get("accept") is True and "binding" in review, "Missing premise review")
+        result[key] = review["binding"]
+    return result
+
+
 def binding(node, attempt):
-    return fingerprint([signature(node), node["contract"], attempt["candidate"], attempt["sha256"],
-                        attempt["dependencies"]])
+    fields = [signature(node), node["contract"], attempt["candidate"], attempt["sha256"],
+              attempt["dependencies"]]
+    if "premises" in attempt:  # Original format 5 bound local IDs alone.
+        fields.append(attempt["premises"])
+    return fingerprint(fields)
 
 
 def parse_candidate(reply, blobs):

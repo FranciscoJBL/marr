@@ -61,6 +61,7 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(r["status"], "solved")
             self.assertEqual(replay(RANGE, out)["answer"], max(DATA["n"]) - min(DATA["n"]))
             self.assertEqual(r["usage"]["agents"], 3)
+            self.assertEqual(r["usage"]["peer_hints"], 0)
             self.assertEqual(Counter(t["role"] for t in r["usage"]["local_calls"]), Counter(researcher=4, verifier=3))
 
     def test_stop_drains_started_work_without_starting_review(self):
