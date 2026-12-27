@@ -2,25 +2,25 @@
 
 import asyncio
 import copy
-import json
 from pathlib import Path
 import time
-from uuid import uuid4
 
-from . import archive
+from . import archive, graph
 from .artifacts import Attachments
 from .chat import BadResponse
 from .config import Exhausted, config, goal
-from .coordination import Knowledge, fingerprint, obligation, target_id
-from .decisions import binding, check_spec, dependency, parse_candidate, premises, proof, scalar, signature, text
+from .coordination import Knowledge, fingerprint, obligation
+from .decisions import check_spec, parse_candidate, text
 from .delivery import page
-from .evidence import Discovery, assess_review
-from .kernel import Invalid, encode, require, verify
+from .evidence import Discovery
+from .kernel import Invalid, encode, require
 from .memory import selection
 from .observe import Monitor, clean
 from .peers import Peers
-from .proof import Compiler, Verifier, digest, proof_path
-from .regressions import challenges, check_accepted
+from .proof import digest
+from .recovery import restore
+from .review import review, validate
+from .scheduler import schedule
 from .rounds import Round
 
 
@@ -31,6 +31,7 @@ class RejectedContract(Invalid):
 class Research:
     def __init__(self, settings=None, agents=None, output=None, progress=None, *,
                  resume=None, reuse=(), reuse_methods=(), regressions=(), dispute=(), memory=None, peer_hints=True):
+        self.run_id = archive.run_id()
         self.cfg = config({} if settings is None else settings)
         self.round = Round(self.cfg, agents)
         self.out = Path(output) if output else None
@@ -85,59 +86,10 @@ class Research:
         self.emit(n, phase, reason)
 
     def add(self, spec, parent=None):
-        key = "R" if parent is None else "P" + str(len(self.nodes))
-        n = dict(spec, id=key, parents=[parent["id"]] if parent else [], dependencies={},
-                 depth=parent["depth"] + 1 if parent else 0, status="investigating",
-                 attempts=[], history=[], references=[], artifacts=[], hypotheses=[], started=self.monitor.ms)
-        self.nodes[key] = n
-        self.peers.add(n)
-        self.ids[signature(n)] = key
-        if "contract" in n["goal"]:
-            n.update(contract=check_spec(n["goal"]["contract"], n["level"]), origin="input")
-        elif target_id(n) in self.knowledge.methods:
-            source, rule = self.knowledge.methods[target_id(n)]
-            n.update(contract=rule, origin="import", imported_method=source)
-        self.emit(n, "start", n["goal"]["problem"])
-        self.publish(n)
-        return n
+        return graph.add(self, spec, parent)
 
     def attach(self, parent, requests):
-        require(type(requests) is list and requests, "Expected a nonempty need list")
-        prepared = {}
-        for request in requests:
-            linked = type(request) is dict and "id" in request
-            if linked:
-                source = request["id"]
-                request = self.peers.expand(parent, request, self.nodes)
-            spec, why = dependency(parent, request)
-            identity = signature(spec)
-            if identity in prepared:
-                require(not linked and not prepared[identity][-1], "Request each linked dependency once")
-            key = self.ids.get(identity)
-            if linked:
-                require(key == source, "Ambiguous problem ID")
-            # A cross-edge is legal unless the proposed dependency already reaches its requester.
-            stack, seen = [key] if key else [], set()
-            while stack:
-                k = stack.pop()
-                require(k != parent["id"], "Circular dependency. Resolve directly or choose another approach.")
-                if k not in seen:
-                    seen.add(k)
-                    stack.extend(self.nodes[k]["dependencies"])
-            prepared[identity] = (spec, request, why, linked)
-        for identity, (spec, request, why, linked) in prepared.items():
-            key = self.ids.get(identity)
-            child = self.nodes[key] if key else self.add(spec, parent)
-            if parent["id"] not in child["parents"]:
-                child["parents"].append(parent["id"])
-            parent["dependencies"][child["id"]] = request
-            if linked:
-                self.emit(parent, "link", f"Linked existing problem {key}", source=key, source_status=child["status"])
-            self.monitor.message(parent["id"], "handoff", parent["id"], child["id"], {"why": why})
-            self.publish(child)
-        # Canonical JSON sorts object keys (P10 before P9). The request order is data.
-        parent["dependency_order"] = list(parent["dependencies"])
-        self.remember(parent, "need", "Requested work on unresolved dependencies")
+        return graph.attach(self, parent, requests)
 
     def resource(self, key, offset, length=None):
         require(type(key) is str and type(offset) is int and offset >= 0, "Expected ID and integer byte offset")
@@ -266,77 +218,7 @@ class Research:
                     self.candidate(n, dict(answer=value, evidence=link, assumptions=link["assumptions"]))
         if "candidate" not in n or n.get("needs_revision"):
             return
-        self.validate(n)
-
-    def validate(self, n):
-        n["disputes"] = challenges(n, self.knowledge.cases(n), self.blobs,
-                                     self.cfg["limits"]["verify_seconds"], self.knowledge.disputed)
-        payload = proof(n, n["candidate"], self.blobs)
-        code = Compiler().build(payload)
-        ok, reason = Verifier().check(payload, code, self.cfg["limits"]["verify_seconds"])
-        path = proof_path(n["id"], len(n["attempts"])+1)
-        if self.out:
-            (self.out / path).write_bytes(code)
-        self.emit(n, "compile", "Compiled certificate", file=path, sha256=digest(code))
-        a = dict(by=n["author"], passed=ok, reason=reason, sha256=digest(code), file=path,
-                 contract=n["contract"], candidate=n["candidate"],
-                 dependencies=sorted(k for k in n["dependencies"] if self.nodes[k]["status"] == "solved"))
-        if "reuse" in n:
-            a["source"] = n["reuse"]
-        if a["dependencies"]:
-            a["premises"] = premises(self.nodes, a["dependencies"])
-        n["attempts"].append(a)
-        self.remember(n, "validate", reason)
-        if ok:
-            n["status"] = "verifying"
-        else:
-            n["needs_revision"] = True
-
-    def review(self, n, reply):
-        require(type(reply.get("accept")) is bool, "Expected boolean accept")
-        reason = text(reply.get("reason"), "reason")
-        require(not (reply["accept"] and (reply.get("invalid_method") is True or "counterexample" in reply)),
-                "Reject a method you identify as invalid or give a counterexample for")
-        if n["status"] == "literature":
-            record = n["literature"]
-            assess_review(record, reply)
-            n["status"] = "known" if record["confidence"] == "high" else "investigating"
-            self.remember(n, "literature", record["reason"])
-            return
-        a = n["attempts"][-1]
-        require(a["passed"] and "review" not in a, "Review requires an unreviewed passing validation")
-        if reply["accept"] and (n.get("disputes") or "resolve" in reply):
-            require(reply.get("resolve") == [c["id"] for c in n["disputes"]],
-                    "Explicitly resolve the disputed negatives by ID in resolve, or reject the method")
-        if not reply["accept"] and "counterexample" in reply:
-            example = dict(n["candidate"], answer=reply["counterexample"])
-            payload = proof(n, example, self.blobs)
-            ok, _ = Verifier().check(payload, Compiler().build(payload))
-            require(ok, "Provide an actual false positive or omit counterexample")
-        if a["dependencies"] and "premises" not in a:
-            # A pending review may have been resumed from an original format 5 archive.
-            a["premises"] = premises(self.nodes, a["dependencies"])
-        a["review"] = dict(accept=reply["accept"], reason=reason, binding=binding(n, a), by="verifier",
-                           resolved=reply.get("resolve", []))
-        self.remember(n, "review", reason)
-        if reply["accept"]:
-            n.update(status="solved", answer=a["candidate"]["answer"])
-            for item in n["hypotheses"]:
-                if "check" in item:
-                    prediction = verify(dict(level=0, contract=item["check"], data=n["goal"]["data"], answer=scalar(n["answer"])))
-                    item["outcome"] = ("test_passed" if prediction["accepted"] else "test_failed"
-                                       if prediction["reason"].startswith("Failed clause:") else "inconclusive")
-        else:
-            n.update(status="investigating", needs_revision=True)
-            if "counterexample" in reply:
-                self.knowledge.record(n, reply["counterexample"], reason)
-            if n.get("origin") == "dependency":
-                n["method_failed"] = True
-            if n.get("origin") != "input" and reply.get("invalid_method") is True:
-                rejected = encode({"contract": n.pop("contract")}).encode()
-                n["extra"] = {"rejected_id": self.store(n, rejected)}
-                n.pop("origin")
-                n.pop("method_source", None)
+        validate(self, n)
 
     async def process(self, n, role, reply, call, ctx):
         require(type(reply) is dict and len(encode(reply)) <= 512000,
@@ -360,7 +242,7 @@ class Research:
             return
         if role == "verifier":
             require("need" not in reply, "Only the researcher can request dependencies")
-            self.review(n, reply)
+            review(self, n, reply)
             return
         if "search" in reply:
             query = text(reply["search"], "search")
@@ -494,116 +376,6 @@ class Research:
             self.round.stop = f"Provider error. {str(exc)[:300]}"
         self.publish(n)
 
-    def restore(self, source):
-        path = Path(self.resume)
-        old = json.loads((path / "report.json").read_text(encoding="utf-8"))
-        require(old["version"] == 5 and old["status"] in ("paused", "dead_end")
-                and encode(old["root"]["goal"]) == encode(source), "Resume needs the same unfinished problem")
-        self.blobs, proofs = archive.inspect(old, path)
-        self.nodes = old["problems"]
-        self.serial = old["serial"]
-        self.web.offset = sum(r["usage"].get("web_searches", 0) for r in [*old["previous"], old])
-        self.knowledge.imports.extend(old.get("imports", []))
-        self.previous = [*old["previous"], {"digest": old["digest"], "usage": old["usage"],
-                                             "status": old["status"], "settings": old["settings"]}]
-        for case in old["regressions"]:
-            self.knowledge.negatives.setdefault(case["id"], case)
-        for key, n in sorted(self.nodes.items(), key=lambda kv: kv[1]["depth"]):
-            if "dependency_order" in n:
-                n["dependencies"] = {k: n["dependencies"][k] for k in n["dependency_order"]}
-            self.ids[signature(n)] = key
-            self.peers.add(n)
-            if n["status"] == "paused":
-                n["status"] = n.pop("next")
-            elif n["status"] == "dead_end" and key == "R":
-                n.update(status="investigating", needs_revision=True)
-            cases = self.knowledge.cases(n)
-            if cases and n["status"] == "solved":
-                check_accepted(n, cases, self.blobs, self.cfg["limits"]["verify_seconds"])
-            if n["status"] == "verifying" and (cases or n.get("disputes")):
-                # A review in flight cannot carry an earlier funding round's waivers.
-                n.pop("extra", None)
-                n.update(status="investigating", disputes=[])
-            if key == "R":
-                self.remember(n, "resume", "New round authorized. Previous findings retained.")
-            self.attachments.total += sum(a["size"] for a in n["artifacts"])
-            self.publish(n)
-        if self.out:
-            for name in proofs:
-                (self.out / name).write_bytes((path / name).read_bytes())
-
-    async def schedule(self, root, limits):
-        """Refill free slots on completion. A stop closes admission, not work already paid for."""
-        active, since = {}, {}
-        try:
-            while root["status"] not in archive.TERMINAL:
-                if self.round.stop and active:
-                    await asyncio.gather(*active)
-                    active.clear()
-                busy = {key for key, owner in active.values()}
-                ready, releases = [], {}
-                for key, n in self.nodes.items():
-                    if key in busy or n["status"] in archive.TERMINAL:
-                        continue
-                    pending = [k for k in n["dependencies"] if self.nodes[k]["status"] not in archive.TERMINAL]
-                    if len(pending) == 1:
-                        child = pending[0]
-                        releases[child] = releases.get(child, 0) + 1
-                    if pending:
-                        continue
-                    try:
-                        self.prepare(n)
-                    except (Invalid, SyntaxError, TypeError, RecursionError, ValueError) as exc:
-                        self.correction(n, exc)
-                    self.publish(n)
-                    since.setdefault(key, self.serial)
-                    ready.append(n)
-                if self.round.stop:
-                    for n in self.nodes.values():
-                        if n["status"] not in archive.TERMINAL:
-                            n.update(next=n["status"], status="paused")
-                            self.remember(n, "pause", self.round.stop)
-                            self.publish(n)
-                    return
-                occupied = {owner for key, owner in active.values()}
-                pool = {i for i in range(1, limits["max_agents"]) if f"researcher-{i}" not in occupied}
-
-                def priority(node):
-                    # A parent one result away buys one decision of priority. Age breaks ties.
-                    key = node["id"]
-                    return node["status"] == "investigating", since[key] - releases.get(key, 0), since[key]
-
-                for n in sorted(ready, key=priority):
-                    if len(active) >= limits["max_parallel"]:
-                        break
-                    key = n["id"]
-                    if n["status"] in ("verifying", "literature"):
-                        owner = "verifier"
-                        if owner in occupied:
-                            continue
-                    else:
-                        if not pool:
-                            continue
-                        slot = self.owners.get(key)
-                        if slot is None:
-                            slot = self.owners[key] = min(pool)
-                        if slot not in pool:
-                            continue
-                        pool.remove(slot)
-                        owner = f"researcher-{slot}"
-                    occupied.add(owner)
-                    del since[key]
-                    active[asyncio.create_task(self.turn(n, owner))] = (key, owner)
-                require(active, "No reachable problem")
-                done, _ = await asyncio.wait(active, return_when=asyncio.FIRST_COMPLETED)
-                for task in done:
-                    del active[task]
-                    task.result()
-        finally:
-            if active:
-                self.round.stop = self.round.stop or "Dispatch interrupted"
-                await asyncio.gather(*active, return_exceptions=True)
-
     async def run(self, problem):
         require(self.started is None, "Create a fresh Research instance for each round")
         source = goal(copy.deepcopy(problem))
@@ -616,33 +388,15 @@ class Research:
         self.started = time.monotonic()
         self.monitor.start()
         if self.resume:
-            self.restore(source)
+            restore(self, source)
         else:
             self.add(dict(goal=source, level=0))
         root = self.nodes["R"]
         limits = self.cfg["limits"]
         if limits["max_agents"] < 2:
             self.round.stop = "Two independent agents are required"
-        await self.schedule(root, limits)
-        usage = self.round.usage()
-        usage.update(peer_hints=sum("peer" in ticket for ticket in self.round.calls),
-                     peer_links=sum(event["phase"] == "link" for event in self.events),
-                     subdivisions=len(self.nodes)-1, web_searches=self.web.used, web_provider=self.web.provider,
-                     withheld=sum(event["phase"] == "withheld" for event in self.events),
-                     reused=sum("reuse" in n for n in self.nodes.values()),
-                     reused_methods=sum("imported_method" in n for n in self.nodes.values()))
-        public = {k: self.cfg[k] for k in ("backend", "models", "roles", "limits", "prices",
-                  "distinct_reviewer_model", "plan_budget") if k in self.cfg}
-        public["peer_hints"] = self.peer_hints
-        if "web" in self.cfg:
-            public["web"] = self.cfg["web"]
-        if hasattr(self.round.agents, "fingerprints"):
-            public.update(backend="study", programs=self.round.agents.fingerprints)
-        result = dict(version=5, run_id=uuid4().hex, mode="research", round=self.number, previous=self.previous, serial=self.serial,
-                      root=root, problems=self.nodes, knowledge=sorted(self.blobs), status=root["status"],
-                      usage=usage, settings=public, events=self.events, findings=archive.index(self.nodes),
-                      imports=self.knowledge.imports, regressions=list(self.knowledge.negatives.values()))
-        result["digest"] = fingerprint(result)
+        await schedule(self, root, limits)
+        result = archive.record(self)
         if self.out:
             archive.write(result, self.out, self.blobs)
         self.monitor.finish(result)

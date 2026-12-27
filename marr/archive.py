@@ -272,3 +272,33 @@ def inspect(result, path):
                        ("regressions", result["regressions"])):
         require(read(name + ".json") == encode(data).encode(), "Changed " + name)
     return blobs, visited
+
+
+def run_id():
+    from uuid import uuid4
+    return uuid4().hex
+
+
+def record(engine):
+    """One public schema for the live round, without provider credentials."""
+    root = engine.nodes["R"]
+    usage = engine.round.usage()
+    usage.update(peer_hints=sum("peer" in ticket for ticket in engine.round.calls),
+                 peer_links=sum(event["phase"] == "link" for event in engine.events),
+                 subdivisions=len(engine.nodes)-1, web_searches=engine.web.used, web_provider=engine.web.provider,
+                 withheld=sum(event["phase"] == "withheld" for event in engine.events),
+                 reused=sum("reuse" in n for n in engine.nodes.values()),
+                 reused_methods=sum("imported_method" in n for n in engine.nodes.values()))
+    public = {k: engine.cfg[k] for k in ("backend", "models", "roles", "limits", "prices",
+              "distinct_reviewer_model", "plan_budget") if k in engine.cfg}
+    public["peer_hints"] = engine.peer_hints
+    if "web" in engine.cfg:
+        public["web"] = engine.cfg["web"]
+    if hasattr(engine.round.agents, "fingerprints"):
+        public.update(backend="study", programs=engine.round.agents.fingerprints)
+    result = dict(version=5, run_id=engine.run_id, mode="research", round=engine.number, previous=engine.previous, serial=engine.serial,
+                  root=root, problems=engine.nodes, knowledge=sorted(engine.blobs), status=root["status"],
+                  usage=usage, settings=public, events=engine.events, findings=index(engine.nodes),
+                  imports=engine.knowledge.imports, regressions=list(engine.knowledge.negatives.values()))
+    result["digest"] = fingerprint(result)
+    return result
