@@ -491,6 +491,67 @@ class Research:
             for name in proofs:
                 (self.out / name).write_bytes((path / name).read_bytes())
 
+    async def schedule(self, root, limits):
+        """Refill free slots on completion. A stop closes admission, not work already paid for."""
+        active, last = {}, {}
+        try:
+            while root["status"] not in archive.TERMINAL:
+                if self.round.stop and active:
+                    await asyncio.gather(*active)
+                    active.clear()
+                busy = {key for key, owner in active.values()}
+                ready = []
+                for key, n in self.nodes.items():
+                    if key in busy or n["status"] in archive.TERMINAL:
+                        continue
+                    if any(self.nodes[k]["status"] not in archive.TERMINAL for k in n["dependencies"]):
+                        continue
+                    try:
+                        self.prepare(n)
+                    except (Invalid, SyntaxError, TypeError, RecursionError, ValueError) as exc:
+                        self.correction(n, exc)
+                    self.publish(n)
+                    ready.append(n)
+                if self.round.stop:
+                    for n in self.nodes.values():
+                        if n["status"] not in archive.TERMINAL:
+                            n.update(next=n["status"], status="paused")
+                            self.remember(n, "pause", self.round.stop)
+                            self.publish(n)
+                    return
+                occupied = {owner for key, owner in active.values()}
+                pool = {i for i in range(1, limits["max_agents"]) if f"researcher-{i}" not in occupied}
+                # Prefer review, then problems waiting longest. Keep a repair with its author.
+                for n in sorted(ready, key=lambda x: (x["status"] == "investigating", last.get(x["id"], -1))):
+                    if len(active) >= limits["max_parallel"]:
+                        break
+                    key = n["id"]
+                    if n["status"] in ("verifying", "literature"):
+                        owner = "verifier"
+                        if owner in occupied:
+                            continue
+                    else:
+                        if not pool:
+                            continue
+                        slot = self.owners.get(key)
+                        if slot is None:
+                            slot = self.owners[key] = min(pool)
+                        if slot not in pool:
+                            continue
+                        pool.remove(slot)
+                        owner = f"researcher-{slot}"
+                    occupied.add(owner)
+                    last[key] = self.serial
+                    active[asyncio.create_task(self.turn(n, owner))] = (key, owner)
+                require(active, "No reachable problem")
+                done, _ = await asyncio.wait(active, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    del active[task]
+                    task.result()
+        finally:
+            if active:
+                await asyncio.gather(*active, return_exceptions=True)
+
     async def run(self, problem):
         require(self.started is None, "Create a fresh Research instance for each round")
         source = goal(copy.deepcopy(problem))
@@ -510,49 +571,7 @@ class Research:
         limits = self.cfg["limits"]
         if limits["max_agents"] < 2:
             self.round.stop = "Two independent agents are required"
-        # A worklist keeps graph depth independent of the Python call stack.
-        while root["status"] not in archive.TERMINAL:
-            ready = []
-            for n in list(self.nodes.values()):
-                if n["status"] in archive.TERMINAL:
-                    continue
-                if any(self.nodes[k]["status"] not in archive.TERMINAL for k in n["dependencies"]):
-                    continue
-                try:
-                    self.prepare(n)
-                except (Invalid, SyntaxError, TypeError, RecursionError, ValueError) as exc:
-                    self.correction(n, exc)
-                self.publish(n)
-                ready.append(n)
-            if self.round.stop:
-                for n in self.nodes.values():
-                    if n["status"] not in archive.TERMINAL:
-                        n.update(next=n["status"], status="paused")
-                        self.remember(n, "pause", self.round.stop)
-                        self.publish(n)
-                break
-            require(ready, "No reachable problem")
-            pool = set(range(1, limits["max_agents"]))
-            jobs, reviewing = [], False
-            for n in sorted(ready, key=lambda x: x["status"] == "investigating"):
-                if n["status"] in ("verifying", "literature"):
-                    if reviewing:
-                        continue
-                    owner, reviewing = "verifier", True
-                else:
-                    if not pool:
-                        break
-                    slot = self.owners.get(n["id"])
-                    if slot is None:
-                        slot = self.owners[n["id"]] = min(pool)
-                    if slot not in pool:
-                        continue
-                    pool.remove(slot)
-                    owner = f"researcher-{slot}"
-                jobs.append(self.turn(n, owner))
-                if len(jobs) >= limits["max_parallel"]:
-                    break
-            await asyncio.gather(*jobs)
+        await self.schedule(root, limits)
         usage = self.round.usage()
         usage.update(subdivisions=len(self.nodes)-1, web_searches=self.web.used, web_provider=self.web.provider,
                      reused=sum("reuse" in n for n in self.nodes.values()),

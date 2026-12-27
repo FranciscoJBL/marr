@@ -25,6 +25,7 @@ class Round:
         self.ledger = Ledger(cfg)
         self.calls = []
         self.stop = None
+        self.settled = asyncio.Event()
 
     def usage(self):
         stats = self.ledger.summary()
@@ -58,7 +59,19 @@ class Round:
         def fits():
             return not self.remote or sum(ledger.envelope(client.prepare(role, model, ctx))) <= ledger.available()
 
-        deliver(ctx, blobs, nodes, self.cfg["limits"]["evidence_bytes"], fits)
+        # Held reservations are temporary. Retry the full delivery after settlement
+        # instead of pausing a funded round or losing a page to a temporary shortage.
+        original = deepcopy(ctx) if ledger.reserved else None
+        while True:
+            deliver(ctx, blobs, nodes, self.cfg["limits"]["evidence_bytes"], fits)
+            if not ledger.reserved or fits():
+                break
+            self.settled.clear()
+            await self.settled.wait()
+            if self.stop:
+                raise Exhausted(self.stop)
+            ctx.clear()
+            ctx.update(deepcopy(original), remaining_tokens=ledger.available())
         if self.remote:
             body = client.prepare(role, model, ctx)
             reservation = ledger.reserve(body)
@@ -72,6 +85,7 @@ class Round:
         try:
             envelope = await asyncio.to_thread(client.send, body)
         finally:
+            self.settled.set()
             row = ledger.settle(reservation, model, ticket["agent"], envelope.get("usage"))
             row.update(ticket)
             if plan:
