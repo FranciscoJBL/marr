@@ -531,24 +531,29 @@ class Research:
 
     async def schedule(self, root, limits):
         """Refill free slots on completion. A stop closes admission, not work already paid for."""
-        active, last = {}, {}
+        active, since = {}, {}
         try:
             while root["status"] not in archive.TERMINAL:
                 if self.round.stop and active:
                     await asyncio.gather(*active)
                     active.clear()
                 busy = {key for key, owner in active.values()}
-                ready = []
+                ready, releases = [], {}
                 for key, n in self.nodes.items():
                     if key in busy or n["status"] in archive.TERMINAL:
                         continue
-                    if any(self.nodes[k]["status"] not in archive.TERMINAL for k in n["dependencies"]):
+                    pending = [k for k in n["dependencies"] if self.nodes[k]["status"] not in archive.TERMINAL]
+                    if len(pending) == 1:
+                        child = pending[0]
+                        releases[child] = releases.get(child, 0) + 1
+                    if pending:
                         continue
                     try:
                         self.prepare(n)
                     except (Invalid, SyntaxError, TypeError, RecursionError, ValueError) as exc:
                         self.correction(n, exc)
                     self.publish(n)
+                    since.setdefault(key, self.serial)
                     ready.append(n)
                 if self.round.stop:
                     for n in self.nodes.values():
@@ -559,8 +564,12 @@ class Research:
                     return
                 occupied = {owner for key, owner in active.values()}
                 pool = {i for i in range(1, limits["max_agents"]) if f"researcher-{i}" not in occupied}
-                # Prefer review, then problems waiting longest. Keep a repair with its author.
-                for n in sorted(ready, key=lambda x: (x["status"] == "investigating", last.get(x["id"], -1))):
+                def priority(node):
+                    # A parent one result away buys one decision of priority. Age breaks ties.
+                    key = node["id"]
+                    return node["status"] == "investigating", since[key] - releases.get(key, 0), since[key]
+
+                for n in sorted(ready, key=priority):
                     if len(active) >= limits["max_parallel"]:
                         break
                     key = n["id"]
@@ -579,7 +588,7 @@ class Research:
                         pool.remove(slot)
                         owner = f"researcher-{slot}"
                     occupied.add(owner)
-                    last[key] = self.serial
+                    del since[key]
                     active[asyncio.create_task(self.turn(n, owner))] = (key, owner)
                 require(active, "No reachable problem")
                 done, _ = await asyncio.wait(active, return_when=asyncio.FIRST_COMPLETED)
