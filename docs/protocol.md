@@ -110,4 +110,6 @@ Use `marr run --resume RESULTS` with a fresh provider and budget authorization, 
 
 A new attempt with solved dependencies also records `premises`, mapping each dependency ID to the binding of its accepted review. The parent's review covers that map. The reader checks both the dependency list and those bindings. This protects the recorded relationship against inconsistent edits. A malicious writer able to replace every file can recompute hashes.
 
+New edges preserve the ordered list of requested IDs in `dependency_order`. This keeps P9 followed by P10 in the original order even though canonical JSON sorts object keys lexically. Archive inspection checks that the list contains every dependency exactly once. Original records without a list retain their previous handling.
+
 Original format 5 records without the map still replay using their original binding. Resuming an old pending review adds the map when the reviewer decides. Earlier readers cannot validate the extended binding on new multi-problem results. Use this revision or later to exchange them. The direct witness format and executable kernel are unchanged.

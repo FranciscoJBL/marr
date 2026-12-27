@@ -130,6 +130,8 @@ class Research:
                 self.emit(parent, "link", f"Linked existing problem {key}", source=key, source_status=child["status"])
             self.monitor.message(parent["id"], "handoff", parent["id"], child["id"], {"why": why})
             self.publish(child)
+        # Canonical JSON sorts object keys (P10 before P9). The request order is data.
+        parent["dependency_order"] = list(parent["dependencies"])
         self.remember(parent, "need", "Requested work on unresolved dependencies")
 
     def resource(self, key, offset, length=None):
@@ -504,6 +506,8 @@ class Research:
         for case in old["regressions"]:
             self.knowledge.negatives.setdefault(case["id"], case)
         for key, n in sorted(self.nodes.items(), key=lambda kv: kv[1]["depth"]):
+            if "dependency_order" in n:
+                n["dependencies"] = {k: n["dependencies"][k] for k in n["dependency_order"]}
             self.ids[signature(n)] = key
             self.peers.add(n)
             if n["status"] == "paused":

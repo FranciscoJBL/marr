@@ -114,7 +114,7 @@ def html(result):
 
 def graph(nodes):
     return {k: {"problem": n["goal"]["problem"], "status": n["status"],
-                "dependencies": list(n["dependencies"]), "references": n["references"],
+                "dependencies": list(n.get("dependency_order", n["dependencies"])), "references": n["references"],
                 "parents": n["parents"], "level": n["level"], "hypotheses": n["hypotheses"]} for k, n in nodes.items()}
 
 
@@ -185,6 +185,10 @@ def inspect(result, path):
         for a in n["artifacts"]:
             data = read(path + "/" + relative(a))
             require(data == blobs[a["sha256"]] and len(data) == a["size"], "Changed artifact")
+        if "dependency_order" in n:
+            order = n["dependency_order"]
+            require(type(order) is list and all(type(k) is str for k in order)
+                    and sorted(order) == sorted(n["dependencies"]), "Invalid dependency order")
         for child, edge in n["dependencies"].items():
             expected, _ = dependency(n, edge)
             require(signature(expected) == signature(nodes[child]), "Incorrect dependency")

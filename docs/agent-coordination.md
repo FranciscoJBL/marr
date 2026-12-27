@@ -105,6 +105,8 @@ PYTHONPATH="$PWD" python tests/measure_coordination.py
 python -m unittest discover -s tests -v
 ```
 
+A separate 13-node Fibonacci check exposed a pre-existing replay failure. The writer emitted an array with P9 before P10, then the reader rebuilt it from object keys ordered P10 before P9. The updated reader validates and restores the recorded order. The [round-trip test](../tests/test_v1.py) pauses before consuming the affected pair, resumes and replays F(12) = 144.
+
 The [peer tests](../tests/test_peers.py) cover live and completed links, invalid batches, conflicting criteria, method isolation, dead ends, replay after tampering, resumption and tight admission. The funding tests use local transport only. No provider model, subscription or benchmark campaign was run.
 
 ## What would change the design?
