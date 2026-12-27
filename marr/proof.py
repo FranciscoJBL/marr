@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from .kernel import Invalid, encode, require
+from .methods import needed
 from .validation import validate_payload
 
 
@@ -16,6 +17,9 @@ def render(payload):
     base = Path(__file__).with_name("kernel.py").read_text(encoding="utf-8")
     if validate_payload(payload):
         base += "\n" + Path(__file__).with_name("validation.py").read_text(encoding="utf-8")
+        level = payload["level"]
+        if needed(payload["contract"], level) or (level and needed(payload["answer"], level-1)):
+            base += "\n" + Path(__file__).with_name("methods.py").read_text(encoding="utf-8")
         base += "\nverify = verify_extended\n"
     # Keep the entire payload in one quoted string literal.
     return (base + "\n\nPAYLOAD = json.loads(" + repr(raw) + ")\n"
