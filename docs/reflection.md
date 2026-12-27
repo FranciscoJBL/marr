@@ -79,3 +79,16 @@ python -m unittest discover -s tests -p 'test_reflection.py' -v
 ```
 
 The finite sum in [the tests](../tests/test_reflection.py) required six decisions with a 32-byte window and three with 64 bytes. A reviewer requesting fixed 16-byte pages required six in both arms. The same prediction received opposite assessments. A separate test derived an intermediate 48-byte window from earlier observations and tested it on a new pair.
+
+## Retain experiments, including negative results
+
+Keep a private, single-writer journal above the run directories. To save a tested design and later consult it, use the following.
+
+```sh
+marr reflect runs/a runs/b --test runs/control runs/trial --history runs/experiments.jsonl --record
+marr reflect runs/a runs/b --history runs/experiments.jsonl
+```
+
+Use `--id ID` if several designs exist. Without `--record`, reflection is read-only. The journal stores relative locations, predictions, controls, measured differences and evidence references. It replays the archives on read, rejects modified observations and refuses a repeated control or trial for the same design. Preserve the archives. Locations and fingerprints can be identifying information.
+
+A negative result lowers priority. Conflicting results ask for investigation, and inconclusive ones call for checking controls. One favorable pair invites replication. Two favorable pairs with no contrary verdict flag a change for human review. These are scheduling suggestions, not significance tests. Only identical designs share a history. MARR never writes an adopted policy from the journal.

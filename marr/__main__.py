@@ -33,6 +33,9 @@ def main():
     reflection.add_argument("runs", nargs="+", metavar="RESULTS")
     reflection.add_argument("--test", nargs=2, metavar=("CONTROL", "TRIAL"),
                             help="Evaluate the predictions on two fresh archives")
+    reflection.add_argument("--history", help="Recheck this experiment journal and rank proposals")
+    reflection.add_argument("--record", action="store_true", help="Append one tested design to --history")
+    reflection.add_argument("--id", help="Design ID to record when several proposals are present")
     reflection.add_argument("--out", help="New JSON file for the proposals and any paired results")
     watch = sub.add_parser("watch", help="Watch live events on a private loopback URL")
     watch.add_argument("directory", help="Run output directory. It may not exist yet.")
@@ -120,7 +123,15 @@ def main():
             return 0
         if args.command == "reflect":
             from .reflection import reflect
-            report = reflect(args.runs, args.test)
+            from .experiments import annotate, history, record
+            if args.record and not (args.test and args.history):
+                parser.error("--record needs --history and --test")
+            if args.out and Path(args.out).exists():
+                raise FileExistsError(args.out)
+            report = (record(args.history, args.runs, args.test, args.id) if args.record
+                      else reflect(args.runs, args.test))
+            if args.history:
+                annotate(report, history(args.history))
             body = json.dumps(report, indent=2) + "\n"
             if args.out:
                 with Path(args.out).open("x", encoding="utf-8") as stream:

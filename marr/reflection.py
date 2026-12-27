@@ -220,7 +220,7 @@ def reflect(directories, test=None):
     if test:
         require(len(test) == 2, "Supply a control and trial")
         pair = [load(directory) for directory in test]
-        report["test"] = [dict(run=fingerprint(r), status=r["status"], costs=costs(r)) for r in pair]
+        report["test"] = [dict(run=fingerprint(r), identity=identity(r), status=r["status"], costs=costs(r)) for r in pair]
         for proposal in proposals:
             proposal["status"], proposal["result"] = evaluate(proposal, pair, seen.keys())
     return report
