@@ -29,6 +29,12 @@ def main():
     benchmark.add_argument("cases", nargs="+", help="JSON files with a goal and separate scoring oracle")
     benchmark.add_argument("--repeat", type=int, default=1)
     options(benchmark)
+    experiment = sub.add_parser("experiment", help="Run matched trials for one replayed prediction")
+    experiment.add_argument("runs", nargs="+", help="Selected discovery archives")
+    experiment.add_argument("--history", type=Path, required=True, help="Private experiment journal")
+    experiment.add_argument("--id", help="Explicitly select or revisit a design")
+    experiment.add_argument("--pairs", type=int, default=1, help="Number of fresh control/trial pairs")
+    options(experiment)
     reflection = sub.add_parser("reflect", help="Derive testable coordination hypotheses from replayed runs")
     reflection.add_argument("runs", nargs="+", metavar="RESULTS")
     reflection.add_argument("--test", nargs=2, metavar=("CONTROL", "TRIAL"),
@@ -116,6 +122,10 @@ def main():
         if args.command == "findings":
             result, inventory = checked_findings(args.directory)
             print(json.dumps({"root_status": result["status"], **inventory}, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "experiment":
+            from .trials import experiment as run_experiment
+            print(json.dumps(run_experiment(args), indent=2))
             return 0
         if args.command == "benchmark":
             from .benchmark import benchmark as run_benchmark
