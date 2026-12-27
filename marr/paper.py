@@ -43,6 +43,8 @@ def manuscript(directory):
         if result["status"] == "solved":
             lines += ["", "    " + encode(root["answer"]), "", "Validation source · " + inline(root["origin"]),
                       "", "Review the criterion and assumptions before generalizing this answer."]
+            if "validation_scope" in root["attempts"][-1]:
+                lines += ["", "Validation scope · " + inline(root["attempts"][-1]["validation_scope"])]
             command = f"python -m marr replay {path}/problem.json {path}/results"
         else:
             lines += ["", "The central question remains uncertified. Inspect the individual findings."]

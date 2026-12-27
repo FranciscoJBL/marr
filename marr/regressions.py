@@ -20,7 +20,7 @@ def challenges(node, cases, blobs, timeout, allowed):
             require(case["id"] in allowed, "Method accepts a recorded counterexample. " + case["reason"])
             disputed.append(case)
         else:
-            require(reason.startswith(("Failed clause:", "Case ")), "Inconclusive regression")
+            require(reason.startswith(("Failed clause:", "Case ", "Invalid answer shape:")), "Inconclusive regression")
     return disputed
 
 

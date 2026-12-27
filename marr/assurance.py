@@ -1,8 +1,9 @@
 """Checks shared by live agent decisions and offline archive inspection."""
 
 from .decisions import proof, text
-from .kernel import encode, require
+from .kernel import Invalid, encode, require
 from .proof import Compiler, Verifier
+from .schema import check_shape
 
 
 def control(node, attempt, decision, blobs, timeout):
@@ -19,6 +20,64 @@ def control(node, attempt, decision, blobs, timeout):
     require(not passed, "The method accepts this negative_control. Reject with counterexample if incorrect")
     require(reason.startswith("Failed clause:"), "An error is not a rejected negative_control")
     return wrong
+
+
+def calibration_scope(node, attempt):
+    """Count distinct passing witnesses on the actual target, never unrelated examples."""
+    wanted = node["target"]["goal"]
+    examples = {True: set(), False: set()}
+    target_data = encode(wanted["data"])
+    for case in attempt["contract"]["cases"]:
+        if encode(case["data"]) != target_data:
+            continue
+        value = case["answer"]
+        if "answer_schema" in wanted:
+            try:
+                if attempt["candidate"]["answer"]["kind"] == "claim":
+                    require(type(value) is dict and set(value) == {"value", "evidence", "refs"}, "Invalid claim")
+                    value = value["value"]
+                    if wanted["answer_schema"] == "bool" and value in (0, 1):
+                        value = bool(value)
+                check_shape(wanted["answer_schema"], value)
+            except Invalid:
+                continue
+        examples[case["expected"]].add(encode(case["answer"]))
+    return "validator" if len(examples[True]) >= 2 and examples[False] else "witness"
+
+
+def assess_controls(node, attempt, decision, blobs, timeout, required):
+    """Compute all fields before committing a review. A failed alternative limits reuse."""
+    if node["level"]:
+        require(not {"positive_control", "negative_control", "positive_reason", "no_alternative"} & decision.keys(),
+                "Method reviews use the calibration cases")
+        return {"validation_scope": calibration_scope(node, attempt)}
+    result = {"validation_scope": "witness"}
+    supplied = "positive_control" in decision
+    require(supplied == ("positive_reason" in decision), "Pair positive_control with positive_reason")
+    if required or supplied or "negative_control" in decision:
+        result["negative_control"] = control(node, attempt, decision, blobs, timeout)
+    if "no_alternative" in decision:
+        require(not supplied, "Choose a positive_control or explain no_alternative")
+        result["no_alternative"] = text(decision["no_alternative"], "no_alternative")
+    elif required and type(attempt["candidate"]["answer"]) in (dict, list):
+        require(supplied, "Provide a positive_control or explain no_alternative")
+    if supplied:
+        alt = decision["positive_control"]
+        candidate = attempt["candidate"]
+        original = candidate["answer"]
+        require(type(alt) is type(original) and encode(alt) not in
+                (encode(original), encode(result["negative_control"])), "Provide a distinct positive_control")
+        if type(alt) is dict:
+            require(alt.keys() == original.keys(), "Keep all answer fields in the positive_control")
+        reason = text(decision["positive_reason"], "positive_reason")
+        payload = proof(dict(node, contract=attempt["contract"]), dict(candidate, answer=alt), blobs)
+        passed, detail = Verifier().check(payload, Compiler().build(payload), timeout)
+        require(passed or detail.startswith("Failed clause:"),
+                "Inconclusive positive_control. Check its schema and execution or omit the pair")
+        result.update(positive_control=alt, positive_reason=reason, positive_passed=passed)
+        if passed:
+            result["validation_scope"] = "validator"
+    return result
 
 
 def challenge(engine, node, reply):

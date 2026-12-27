@@ -5,9 +5,13 @@ import json
 
 from .config import goal
 from .coordination import fingerprint
-from .kernel import FUNCS, Invalid, bounded, require
+from .kernel import FUNCS, Invalid, bounded, encode, require
 from .methods import ADDITIONAL
+from .schema import schema
 from .validation import METHODS, method
+
+
+SCOPE_FIELDS = ("validation_scope", "positive_control", "positive_reason", "positive_passed", "no_alternative")
 
 
 # Keep the first decision usable without a separate round trip for syntax.
@@ -26,7 +30,7 @@ DISTINGUISH = "Distinguish success from a relevant failure. Never assume the res
 
 CASES = """A calibration contract is {"kind":"calibration","format":"contract sought",
 "cases":[{"data":{},"answer":...,"expected":true},...]}. Supply 2 to 24 concrete cases,
-both positive and negative. Exceptions never count as a negative result."""
+both positive and negative. Use two distinct positives on target data for reuse. Errors are inconclusive."""
 
 LITERATURE_REVIEW = """Check explicit consensus or authoritative synthesis, matching scope, independent
 corroboration and absence of material disagreement. Publication alone is insufficient.
@@ -55,6 +59,11 @@ def guidance(role, ctx):
             lines.append('Recompute independently. On acceptance give your calculation in reason and a '
                          'plausible wrong answer of the same type in "negative_control". It must fail the '
                          'check without raising an error. Reject a weak method with a counterexample.')
+        if ctx.get("phase") == "validation" and not ctx.get("level"):
+            lines.append('If a different valid representation exists, give "positive_control" and justify '
+                         'its equivalence in "positive_reason", alongside "negative_control". '
+                         'For lists or objects without a valid alternative explain why in "no_alternative". '
+                         'A missing or rejected alternative limits the check to this witness.')
         if ctx.get("disputed_negatives"):
             lines.append('Examine disputed negatives. To overrule them include "resolve" listing their IDs in order.')
         lines.append('Give boolean "accept" and a specific "reason".')
@@ -75,6 +84,8 @@ def guidance(role, ctx):
                 lines.append("The answer itself is a calibration contract.")
         if proposing:
             lines.append(DISTINGUISH + (' Return as "answer" ' if ctx.get("level") else ' Offer "contract" ') + RULE)
+        if proposing and not ctx.get("level") and "answer_schema" not in ctx.get("goal", {}):
+            lines.append('For fixed fields include contract.answer_schema, e.g. {"n":"int","rows":[["int","str"]]}.')
         if "candidate" in ctx:
             lines.append('Send only the changed "contract" or "evidence" to retain the rest.')
         if ctx.get("web"):
@@ -87,6 +98,9 @@ def guidance(role, ctx):
     if "resource" in ctx:
         lines.append('Continue at next_offset. Optional "length" in bytes. Carry findings across reads with "note".')
     if "formats" in ctx:
+        lines.append("answer_schema uses exact keys, int, str, top-level bool for claims, [item] for lists "
+                     "and [a,b,...] for fixed rows. For reusable methods calibrate two valid alternatives "
+                     "and a meaningful negative on the target data.")
         if not proposing:
             lines.append(RULE)
         lines.extend(adapter.description for adapter in ADDITIONAL.values())
@@ -136,9 +150,17 @@ def lower(spec, level):
     return spec
 
 
+def semantic_rule(spec, level):
+    if level or type(spec) is not dict or "answer_schema" not in spec:
+        return spec
+    require(len(encode(spec)) <= 160000, "Contract too large")
+    schema(spec["answer_schema"])
+    return {k: v for k, v in spec.items() if k != "answer_schema"}
+
+
 def check_spec(spec, level):
     try:
-        method(lower(spec, level), level)
+        method(lower(semantic_rule(spec, level), level), level)
     except Invalid as exc:
         # Add authoring diagnostics outside the kernel embedded in archived certificates.
         if level == 0 and str(exc) == "Unsupported function or arity":
@@ -165,6 +187,11 @@ def scalar(value):
 
 def proof(node, candidate, blobs):
     level, spec, value = node["level"], node["contract"], candidate["answer"]
+    payload = {"level": level, "data": node["goal"]["data"], "contract": lower(semantic_rule(spec, level), level)}
+    if not level and ("answer_schema" in node["goal"] or "answer_schema" in spec):
+        payload["answer_schema"] = node["goal"].get("answer_schema", spec.get("answer_schema"))
+        require(spec.get("answer_schema", payload["answer_schema"]) == payload["answer_schema"],
+                "Cannot replace the problem answer_schema")
     if level:
         value = lower(value, level - 1)
     elif spec["kind"] == "claim":
@@ -173,7 +200,11 @@ def proof(node, candidate, blobs):
                  "refs": candidate["refs"]}
     if not level:
         bounded(value)
-    return {"level": level, "data": node["goal"]["data"], "contract": lower(spec, level), "answer": value}
+    if "answer_schema" in payload and spec["kind"] == "claim":
+        # Keep the raw boolean available to the shape check in the embedded verifier.
+        payload["claim"] = {"evidence": value["evidence"], "refs": value["refs"]}
+        value = candidate["answer"]
+    return dict(payload, answer=value)
 
 
 def premises(nodes, keys):
@@ -195,6 +226,8 @@ def binding(node, attempt):
         fields.append(attempt["premises"])
     if "negative_control" in attempt:
         fields.append({"negative_control": attempt["negative_control"]})
+    if "validation_scope" in attempt:
+        fields.append({k: attempt[k] for k in SCOPE_FIELDS if k in attempt})
     if "source" in attempt:
         fields.append({"source": attempt["source"]})
     return fingerprint(fields)

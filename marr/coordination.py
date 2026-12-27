@@ -120,6 +120,7 @@ class Knowledge:
         witnesses, rules = list(map(Path, archives)), list(map(Path, methods))
         pins = pins or {}
         witnesses.extend(pins)
+        failed_alternatives = set()
         for path in dict.fromkeys(witnesses + rules):
             evidence = {}
             record, inventory = checked_findings(path, evidence=evidence, current=current or path in pins)
@@ -129,6 +130,10 @@ class Knowledge:
             self.imports.append(source)
             if record["version"] == 5:
                 assumptions = inherited_assumptions(record)
+                # A known false negative takes priority over another archive's successful calibration.
+                for n in record["problems"].values():
+                    if n["status"] == "solved" and n["attempts"][-1].get("positive_passed") is False:
+                        failed_alternatives.add(obligation(n))
                 if path in witnesses:
                     require(inventory["witnesses"], "Archive has no replayable witnesses")
                     for row in inventory["witnesses"]:
@@ -140,26 +145,24 @@ class Knowledge:
                         blobs = {ref: evidence[ref] for ref in refs}
                         self.offer(link, n["answer"], (candidate, blobs))
                 if path in rules:
-                    require(inventory["methods"], "No calibrated methods")
-                    for row in inventory["methods"]:
+                    eligible = [row for row in inventory["methods"] if row.get("validation_scope") == "validator"]
+                    require(eligible, "No reusable validator with a tested alternative")
+                    for row in eligible:
                         target = row["target"]
                         n = record["problems"][row["node"]]
                         link = dict(row, run=source, assumptions=assumptions[row["node"]])
-                        self.offer_method(target_id(target), link, n["answer"])
+                        rule = n["answer"] if n["level"] else n["contract"]
+                        self.offer_method(target_id(target), link, rule)
                 continue
             nodes = {n["id"]: n for _, _, n, _ in entries(record["root"])}
             if path in witnesses:
                 require(inventory["witnesses"], "Archive has no replayable witnesses")
                 for row in inventory["witnesses"]:
                     self.remember(nodes[row["node"]], source)
-            if path in rules:
-                eligible = [m for m in inventory["methods"] if m["rejected_example"]]
-                require(eligible, "No reviewed method with a demonstrated rejection")
-                for row in eligible:
-                    n = nodes[row["node"]]
-                    link = {"run": source, "node": n["id"], "obligation": obligation(n),
-                            "assumptions": row["assumptions"], "dependencies": row["dependencies"]}
-                    self.offer_method(target_id(n), link, n["contract"])
+            require(path not in rules, "Historical archives can only supply witnesses")
+        for target, (_, rule) in list(self.methods.items()):
+            if fingerprint([target, rule]) in failed_alternatives:
+                del self.methods[target]
         self.screen()
         for path in regressions:
             rows = json.loads(Path(path).read_text(encoding="utf-8"))

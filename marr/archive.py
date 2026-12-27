@@ -5,10 +5,10 @@ from pathlib import Path
 
 from .artifacts import relative
 from .handoff import Handoff
-from .assurance import check_stop, control
+from .assurance import assess_controls, check_stop, control
 from .config import Limits, goal
 from .coordination import fingerprint, hex_id, obligation, target_id
-from .decisions import binding, check_spec, dependency, premises, proof, signature
+from .decisions import SCOPE_FIELDS, binding, check_spec, dependency, premises, proof, signature
 from .kernel import encode, require
 from .proof import Compiler, Verifier, digest, proof_path
 from .regressions import check_accepted
@@ -32,10 +32,16 @@ def index(nodes):
                    scope=target_id(n), obligation=obligation(n), basis=n["origin"],
                    dependencies=last["dependencies"], assumptions=last["candidate"]["assumptions"],
                    evidence=last["candidate"]["evidence"], refs=last["candidate"]["refs"], proof=last["sha256"])
+        if "validation_scope" in last:
+            row["validation_scope"] = last["validation_scope"]
         found["witnesses"].append(dict(row, status="solved"))
         if n["level"]:
             found["methods"].append(dict(row, status="reviewed", target=n["target"],
                                          rejected_example=True, kind=n["answer"]["kind"]))
+        elif last.get("validation_scope") == "validator":
+            target = dict(level=0, goal=n["goal"])
+            found["methods"].append(dict(row, status="reviewed", target=target,
+                                         rejected_example=True, kind=n["contract"]["kind"]))
     return found
 
 
@@ -69,6 +75,8 @@ def mini(node):
             lines += ["", inline(ref["title"]), "", "    " + encode(ref)]
     if "answer" in node:
         lines += ["", "## Answer", "", "    " + encode(node["answer"])]
+    if "answer_schema" in node["goal"]:
+        lines += ["", "## Answer schema", "", "    " + encode(node["goal"]["answer_schema"])]
     if "contract" in node:
         lines += ["", "## Validation", "", "Source · " + inline(node["origin"]), "",
                   "    " + encode(node["contract"])]
@@ -84,6 +92,14 @@ def mini(node):
         lines.append(f'- [{label}]({base}{a["file"]}) · {inline(a.get("review", {}).get("reason", a["reason"]))}')
         if "negative_control" in a:
             lines.append("  - Rejected control · " + inline(encode(a["negative_control"])))
+        if "validation_scope" in a:
+            lines.append("  - Validation scope · " + inline(a["validation_scope"]))
+        if "no_alternative" in a:
+            lines.append("  - No alternative · " + inline(a["no_alternative"]))
+        if "positive_control" in a:
+            label = "Passed" if a["positive_passed"] else "Rejected"
+            lines.append(f'  - {label} alternative · ' + inline(encode(a["positive_control"])))
+            lines.append("  - Equivalence · " + inline(a["positive_reason"]))
         for s in a["candidate"]["assumptions"]:
             lines.append("  - Assumption · " + inline(s))
     for event in node["history"]:
@@ -100,10 +116,12 @@ def html(result):
     nodes = result["problems"]
     rows = []
     for key, n in nodes.items():
+        scope = n["attempts"][-1].get("validation_scope") if n["attempts"] else None
         rows.append(f'<article><small>{key} · {e(n["status"])}</small><h2>{e(n["goal"]["problem"])}</h2>'
                     f'<p>{e(n["goal"]["success"])}</p><strong>{e(n.get("reason",""))}</strong>'
                     + (code(n["answer"]) if "answer" in n else "")
                     + (f'<p>Validation source · {e(n["origin"])}</p>' if "origin" in n else "")
+                    + (f'<p>Validation scope · {e(scope)}</p>' if scope else "")
                     + (code(n["candidate"]["assumptions"]) if n.get("candidate", {}).get("assumptions") else "")
                     + f'<p><a href="{folder(key)}/REPORT.md">Evidence and decisions</a></p></article>')
     return ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
@@ -223,6 +241,9 @@ def inspect(result, path):
             code_bytes = read(a["file"])
             require(digest(code_bytes) == a["sha256"], "Changed certificate")
             candidate = a["candidate"]
+            require(a.get("review", {}).get("accept") is True or
+                    not any(k in a for k in (*SCOPE_FIELDS, "negative_control")),
+                    "Controls require a completed review")
             require({candidate["evidence"], *candidate["refs"]} <= set(n["references"]), "Missing candidate evidence")
             if "contract" in n["goal"]:
                 require(a["contract"] == n["goal"]["contract"], "Changed fixed method")
@@ -245,7 +266,13 @@ def inspect(result, path):
                 require(ok and review["by"] == "verifier" and a["by"].startswith("researcher-")
                         and review["binding"] == binding(trial, a), "Review detached from validation")
                 accepted = review["accept"] is True
-                if "negative_control" in a or (accepted and key == "R" and result["settings"].get("agent_review")):
+                required = key == "R" and result["settings"].get("agent_review")
+                if any(k in a for k in SCOPE_FIELDS):
+                    fields = assess_controls(trial, a, a, blobs, timeout, required)
+                    stored = {k: a[k] for k in (*SCOPE_FIELDS, "negative_control") if k in a}
+                    require(accepted and encode(fields) == encode(stored),
+                            "Validation scope or control changed")
+                elif "negative_control" in a or (accepted and required):
                     control(n, a, a, blobs, timeout)
             visited.append(a["file"])
         require((n["status"] == "solved") == accepted, "Missing independent acceptance")
