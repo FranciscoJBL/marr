@@ -289,16 +289,22 @@ def record(engine):
                  withheld=sum(event["phase"] == "withheld" for event in engine.events),
                  reused=sum("reuse" in n for n in engine.nodes.values()),
                  reused_methods=sum("imported_method" in n for n in engine.nodes.values()))
-    public = {k: engine.cfg[k] for k in ("backend", "models", "roles", "limits", "prices",
-              "distinct_reviewer_model", "plan_budget") if k in engine.cfg}
-    public["peer_hints"] = engine.peer_hints
-    if "web" in engine.cfg:
-        public["web"] = engine.cfg["web"]
-    if hasattr(engine.round.agents, "fingerprints"):
-        public.update(backend="study", programs=engine.round.agents.fingerprints)
+    public = profile(engine.cfg, engine.round.agents, engine.peer_hints)
     result = dict(version=5, run_id=engine.run_id, mode="research", round=engine.number, previous=engine.previous, serial=engine.serial,
                   root=root, problems=engine.nodes, knowledge=sorted(engine.blobs), status=root["status"],
                   usage=usage, settings=public, events=engine.events, findings=index(engine.nodes),
                   imports=engine.knowledge.imports, regressions=list(engine.knowledge.negatives.values()))
     result["digest"] = fingerprint(result)
     return result
+
+
+def profile(cfg, agents, peer_hints):
+    """Only the public evaluation conditions. Never reconstruct credentials from a report."""
+    public = {k: cfg[k] for k in ("backend", "models", "roles", "limits", "prices",
+              "distinct_reviewer_model", "plan_budget") if k in cfg}
+    public["peer_hints"] = peer_hints
+    if "web" in cfg:
+        public["web"] = cfg["web"]
+    if hasattr(agents, "fingerprints"):
+        public.update(backend="study", programs=agents.fingerprints)
+    return public
