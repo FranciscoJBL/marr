@@ -21,6 +21,10 @@ Two local programs compute and independently check regional population coverage.
 
 Install with `python -m pip install .` in a virtual environment to use the `marr` command anywhere. Install the shared instructions for Codex, Claude Code and Gemini CLI in a trusted project with `marr skill --install .`. Gemini can coordinate local work or an approved API. Native subscription accounting covers Codex and Claude Code.
 
+## Find the next experiment
+
+Use `marr reflect RUN_A RUN_B` to look for repeated work and single-setting differences in selected archives. Each proposal includes evidence, a prediction and a control. Evaluate a fresh pair with `marr reflect RUN_A RUN_B --test CONTROL TRIAL`. A run can also surface a proposal automatically when reviewing evidence takes multiple reads. MARR leaves the experiment and any policy changes to the operator. [Try the offline example](docs/reflection.md).
+
 ## Ask a question
 
 Run `marr run` interactively or provide JSON.
