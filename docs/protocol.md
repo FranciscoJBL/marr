@@ -113,3 +113,9 @@ A new attempt with solved dependencies also records `premises`, mapping each dep
 New edges preserve the ordered list of requested IDs in `dependency_order`. This keeps P9 followed by P10 in the original order even though canonical JSON sorts object keys lexically. Archive inspection checks that the list contains every dependency exactly once. Original records without a list retain their previous handling.
 
 Original format 5 records without the map still replay using their original binding. Resuming an old pending review adds the map when the reviewer decides. Earlier readers cannot validate the extended binding on new multi-problem results. Use this revision or later to exchange them. The direct witness format and executable kernel are unchanged.
+
+### Controls across rounds
+
+Each new report includes a random run ID. Copies retain it, independent trials can share the same timing, and older reports fall back to their content fingerprint. This does not authenticate independence. Search IDs continue across rounds while the search allowance resets. Boolean claim predictions see the same integer encoding as the certificate (1 or 0).
+
+Pending candidates face the current counterexamples before another review. Reauthorize any dispute explicitly with its regression file and ID. A previously accepted dependency that now fails a control requires a new investigation. Replay also checks accepted answers against the archived controls, including explicit resolutions. This can reject previously accepted inconsistent reports. Review historical runs before reuse.

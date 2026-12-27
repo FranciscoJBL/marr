@@ -36,8 +36,11 @@ def tickets(record):
 def costs(record):
     """Validate measurements used for prediction. Never substitute zero for missing usage."""
     usage, calls = record["usage"], tickets(record)
+    count = len(usage["calls"])
+    plan = record["settings"]["backend"] == "plan"
     if (len(calls) != usage["subagents"] or usage["unconfirmed_reservation"]
-            or usage["api_calls"] != len(usage["calls"])
+            or usage["api_calls"] != (0 if plan else count)
+            or usage.get("plan_calls", 0) != (count if plan else 0)
             or any(not c.get("measured") or type(c.get("total_tokens")) is not int
                    or c["total_tokens"] <= 0 for c in usage["calls"])):
         return None
@@ -183,10 +186,14 @@ def collect(experiments, proposal):
         existing["evidence"].extend(row for row in proposal["evidence"] if row not in existing["evidence"])
 
 
+def identity(record):
+    return record.get("run_id") or fingerprint(record)
+
+
 def evaluate(proposal, pair, seen):
     """A fresh pair must match the predicted arms including the original review scope."""
     before, after = pair
-    ids = [fingerprint(r) for r in pair]
+    ids = [identity(r) for r in pair]
     design = proposal["design"]
     if len(set(ids)) != 2 or not seen.isdisjoint(ids):
         return "inconclusive", "overlapping_runs"
@@ -208,10 +215,11 @@ def evaluate(proposal, pair, seen):
 
 
 def reflect(directories, test=None):
-    runs, inputs = {}, defaultdict(list)
+    runs, inputs, seen = {}, defaultdict(list), {}
     for position, directory in enumerate(directories, 1):
         record = load(directory)
         key = fingerprint(record)
+        require(seen.setdefault(identity(record), key) == key, "Conflicting reports for one run")
         inputs[key].append(position)
         runs[key] = record
     ordered = [runs[k] for k in sorted(runs)]
@@ -231,5 +239,5 @@ def reflect(directories, test=None):
         pair = [load(directory) for directory in test]
         report["test"] = [dict(run=fingerprint(r), status=r["status"], costs=costs(r)) for r in pair]
         for proposal in proposals:
-            proposal["status"], proposal["result"] = evaluate(proposal, pair, runs.keys())
+            proposal["status"], proposal["result"] = evaluate(proposal, pair, seen.keys())
     return report
