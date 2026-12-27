@@ -37,6 +37,8 @@ A prerequisite can be handled in the current calculation. A separate investigati
 
 A problem may depend on several results, and one result may help several parents. If X needs Y and Z, their return allows X to continue. Only a passing check and independent acceptance for X can close X. An unsuccessful branch returns its reason. Its parent can change approach or stop. Multiple paths to the same problem share one report.
 
+The worklist can dispatch review while an unrelated researcher is busy. The graph also lets researchers [discover an existing question](protocol.md#linking-existing-work) before opening a duplicate. The [architecture comparison with Anthropic](agent-coordination.md) explains the design and measures costs against the prior scheduler.
+
 ## What counts as a result
 
 Consider three questions.

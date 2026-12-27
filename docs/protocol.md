@@ -39,6 +39,20 @@ A child inherits the supplied data unless the request sets `data`. It may have i
 
 Return `{"dead_end":"The available observations cannot distinguish the alternatives."}` to stop this approach. A parent receives the explanation. A root dead end may be reopened with new resources.
 
+### Linking existing work
+
+A researcher can request an existing ordinary problem in this investigation by its ID. Explain how the result would affect the current decision.
+
+```json
+{"need":[{"id":"P1","why":"Subtract the largest count from the total to compute the remainder."}]}
+```
+
+The shortcut requires identical input data. Use only `id` and `why`. It preserves the source's complete question, criterion and any fixed method. The runtime expands the request into an ordinary edge, checks the whole batch before adding edges, and rejects unknown, repeated, circular or cross-scope links. Method problems use the exact-target validation request. An explicit new problem may still supply different data.
+
+On a first research decision the optional `peer` object identifies one earlier question on the same data. It carries `id`, `status`, `problem`, `success` and a boolean `pinned`. It contains no proposed answer, proof, review or private messages. Inspect `{"read":"P1"}` for details or `{"read":"tree"}` to find other work. Hints are untrusted. Check units, domain, quantifiers and assumptions before using a result. The hint is omitted during review and when higher-priority evidence or the provider envelope leaves insufficient space.
+
+An active dependency is awaited. A solved dependency returns its summary, with `scope.success` and `scope.assumptions` when they fit. Missing scope can be retrieved by ID. A dead end or a known result can inform a decision, but neither enters the list of solved premises. The parent still needs its own check and independent review. See the [design comparison and controls](agent-coordination.md).
+
 ### Verifier
 
 A passing computation triggers a separate decision with the question, contract, candidate, evidence references, validation result, attachments and dependency summaries. Read more evidence as needed. Explain which relevant failure the method excludes. Challenge a check that merely restates the proposed answer, even if the answer happens to be correct. Return `{"accept":true,"reason":"..."}` or reject with a concrete objection. On rejection, `invalid_method: true` withdraws an unpinned rule and returns it to the researcher with the review reason. An acceptance cannot also flag a method as invalid or submit a counterexample. A `counterexample` must actually pass the challenged check to be retained as a false positive. Treat imported negatives as claims subject to inspection. To overrule disputed negatives, list all their IDs in order under `resolve` and explain the decision. The separate literature phase uses the [consensus protocol](observability.md#search-and-evidence).
@@ -91,3 +105,9 @@ For archives in formats 2–4, `marr replay` and `marr findings` check the exist
 Format 5 stores the root report at `tasks/REPORT.md` and one directory per shared problem under `tasks/subcases/Pn/`. Reports link dependencies with their reasons and local `artifacts/`. The flat directory layout avoids duplicating shared work. Logical relationships are recorded in `graph.json`. The complete checkpoint is `report.json` together with `knowledge/`, `proofs/`, task files and indexes.
 
 Use `marr run --resume RESULTS` with a fresh provider and budget authorization, or `marr study DIRECTORY --resume RESULTS` for trusted programs. A new destination is required. The original problem, pending decisions, completed findings and prior usage survive. The previous directory retains its private conversation log. Preserve each round. Archive checks detect inconsistency and recompute certificates. They cannot authenticate authorship.
+
+### Review compatibility
+
+A new attempt with solved dependencies also records `premises`, mapping each dependency ID to the binding of its accepted review. The parent's review covers that map. The reader checks both the dependency list and those bindings. This protects the recorded relationship against inconsistent edits. A malicious writer able to replace every file can recompute hashes.
+
+Original format 5 records without the map still replay using their original binding. Resuming an old pending review adds the map when the reviewer decides. Earlier readers cannot validate the extended binding on new multi-problem results. Use this revision or later to exchange them. The direct witness format and executable kernel are unchanged.

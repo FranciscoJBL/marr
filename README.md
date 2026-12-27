@@ -69,6 +69,8 @@ Use `marr watch runs/first` before or during a run for a private live view. Open
 
 Use `marr replay PROBLEM_JSON RESULTS` for a solved question. Use `marr findings RESULTS` to recheck a partial archive. A replay establishes the recorded computation. Human review still matters for the question, data, chosen test and interpretation.
 
+A researcher can [link existing work by ID](docs/protocol.md#linking-existing-work) even while another branch is investigating it. Ready reviews can overlap unrelated work. See the [design comparison and offline measurements](docs/agent-coordination.md) for the costs, limits and archive compatibility.
+
 ## Upgrade to 1.0
 
 - Keep `problem`, `success`, optional `data` and optional `contract`. Model roles are now `researcher` and `verifier`. Use `from marr.engine import Research` for the Python entry point.

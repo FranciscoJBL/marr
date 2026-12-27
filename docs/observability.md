@@ -30,6 +30,10 @@ The graph places each problem under its first parent. Dashed links show addition
 | Red | The current approach ended without a solution. |
 | Amber | A pending decision can be resumed with fresh authority. |
 
+## Shared work
+
+In `report.json`, `usage.peer_hints` counts suggestions actually delivered during this round. The corresponding agent events record a `peer` ID. `usage.peer_links` counts explicit ID requests that became edges. The `link` events in `events.jsonl` identify the requesting node, source and source status at attachment. Links can also follow manual inspection of the graph. Neither count measures saved calls or proof quality. Existing edges and reviews persist across rounds.
+
 ## Message accounting
 
 Inspect numbered messages by sender, receiver, problem and depth. The journal records requests, replies, dependency handoffs and enabled search traffic. Message counts differ from model invocations. Agent identities are separate from the calls they make. Dependency results return through the next parent context. Use the graph or select a conversation for details.
