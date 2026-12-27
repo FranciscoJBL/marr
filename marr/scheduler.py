@@ -69,6 +69,8 @@ async def schedule(engine, root, limits):
                 del since[key]
                 active[asyncio.create_task(engine.turn(n, owner))] = (key, owner)
             require(active, "No reachable problem")
+            if engine.snapshots:
+                engine.snapshots.publish(engine, [key for key, _ in active.values()])
             done, _ = await asyncio.wait(active, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 del active[task]

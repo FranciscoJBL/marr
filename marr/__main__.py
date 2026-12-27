@@ -69,6 +69,8 @@ def main():
     study = sub.add_parser("study", help="Run trusted research programs in a supplied directory")
     study.add_argument("directory")
     for command in (run, study):
+        command.add_argument("--no-checkpoints", action="store_true",
+                             help="Disable private recovery generations during this round")
         command.add_argument("--resume", metavar="RESULTS", help="Continue saved work with a freshly authorized round")
         command.add_argument("--max-agents", type=int, help="Distinct agent identities across the entire run")
         command.add_argument("--evidence-bytes", type=int, help="Evidence window per decision in source bytes")
@@ -217,7 +219,8 @@ def main():
             return 0
         local = args.command == "study"
         if args.command == "run" and args.resume and args.problem is None and args.goal is None:
-            problem = read(Path(args.resume) / "report.json")["root"]["goal"]
+            from .checkpoints import source as resume_source
+            problem = read(resume_source(args.resume) / "report.json")["root"]["goal"]
         elif args.command == "run" and args.problem is None:
             problem = {"problem": args.goal or ask("What question should MARR investigate?", "--goal"),
                        "success": args.success or ask("What would count as success?", "--success")}
@@ -246,9 +249,12 @@ def main():
                 print(f"[{e['node']}] {e['phase']} · {e['message']}", file=sys.stderr, flush=True)
 
             source = args.resume
+            if source and not (Path(source) / "report.json").exists():
+                print("Resuming an interrupted dispatch. Pending work may repeat. "
+                      "Reconcile any previous provider charges separately.", file=sys.stderr)
             while True:
                 engine = Research(settings, agents=programs, output=out, progress=None if args.quiet else log,
-                                  resume=source, reuse=args.reuse, reuse_methods=args.reuse_methods,
+                                  checkpoints=not args.no_checkpoints, resume=source, reuse=args.reuse, reuse_methods=args.reuse_methods,
                                   regressions=args.regressions_from, dispute=args.dispute, memory=args.memory,
                                   peer_hints=not args.no_peer_hints)
                 report = asyncio.run(engine.run(problem))

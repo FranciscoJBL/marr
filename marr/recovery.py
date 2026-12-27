@@ -1,16 +1,16 @@
 """Rebuild the worklist from a checked archive under fresh authorization."""
 
 import json
-from pathlib import Path
 
 from . import archive
+from .checkpoints import source as resume_source
 from .decisions import signature
 from .kernel import encode, require
 from .regressions import check_accepted
 
 
 def restore(engine, source):
-    path = Path(engine.resume)
+    path = resume_source(engine.resume)
     old = json.loads((path / "report.json").read_text(encoding="utf-8"))
     require(old["version"] == 5 and old["status"] in ("paused", "dead_end")
             and encode(old["root"]["goal"]) == encode(source), "Resume needs the same unfinished problem")
@@ -21,6 +21,8 @@ def restore(engine, source):
     engine.knowledge.imports.extend(old.get("imports", []))
     engine.previous = [*old["previous"], {"digest": old["digest"], "usage": old["usage"],
                                          "status": old["status"], "settings": old["settings"]}]
+    if "interrupted" in old:
+        engine.previous[-1]["interrupted"] = old["interrupted"]
     for case in old["regressions"]:
         engine.knowledge.negatives.setdefault(case["id"], case)
     for key, n in sorted(engine.nodes.items(), key=lambda kv: kv[1]["depth"]):

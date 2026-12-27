@@ -8,6 +8,7 @@ import time
 from . import archive, graph
 from .artifacts import Attachments
 from .chat import BadResponse
+from .checkpoints import Snapshots
 from .config import Exhausted, config, goal
 from .coordination import Knowledge, fingerprint, obligation
 from .decisions import check_spec, parse_candidate, text
@@ -30,7 +31,10 @@ class RejectedContract(Invalid):
 
 class Research:
     def __init__(self, settings=None, agents=None, output=None, progress=None, *,
-                 resume=None, reuse=(), reuse_methods=(), regressions=(), dispute=(), memory=None, peer_hints=True):
+                 resume=None, reuse=(), reuse_methods=(), regressions=(), dispute=(), memory=None, peer_hints=True,
+                 checkpoints=False):
+        self.checkpoints = checkpoints
+        self.snapshots = None
         self.run_id = archive.run_id()
         self.cfg = config({} if settings is None else settings)
         self.round = Round(self.cfg, agents)
@@ -387,6 +391,8 @@ class Research:
                 (self.out / name).mkdir()
         self.started = time.monotonic()
         self.monitor.start()
+        if self.out and self.checkpoints:
+            self.snapshots = Snapshots(self.out)
         if self.resume:
             restore(self, source)
         else:
@@ -399,5 +405,7 @@ class Research:
         result = archive.record(self)
         if self.out:
             archive.write(result, self.out, self.blobs)
+        if self.snapshots:
+            self.snapshots.close()
         self.monitor.finish(result)
         return result

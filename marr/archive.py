@@ -119,9 +119,11 @@ def graph(nodes):
                 "parents": n["parents"], "level": n["level"], "hypotheses": n["hypotheses"]} for k, n in nodes.items()}
 
 
-def write(result, out, blobs):
-    for ref, data in blobs.items():
-        (out / "knowledge" / ref).write_bytes(data)
+def write(result, out, blobs, *, linked=None):
+    from .observe import atomic
+    if linked is None:
+        for ref, data in blobs.items():
+            (out / "knowledge" / ref).write_bytes(data)
     for n in result["problems"].values():
         path = out / folder(n["id"])
         path.mkdir(parents=True, exist_ok=True)
@@ -129,12 +131,16 @@ def write(result, out, blobs):
         for a in n["artifacts"]:
             dest = path / relative(a)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(blobs[a["sha256"]])
+            if linked:
+                linked(out / "knowledge" / a["sha256"], dest)
+            else:
+                dest.write_bytes(blobs[a["sha256"]])
     for name, data in (("findings", result["findings"]), ("graph", graph(result["problems"])),
-                       ("regressions", result["regressions"]), ("report", result)):
+                       ("regressions", result["regressions"])):
         (out / (name + ".json")).write_text(encode(data), encoding="utf-8")
     (out / "events.jsonl").write_text("".join(encode(e) + "\n" for e in result["events"]), encoding="utf-8")
     (out / "report.html").write_text(html(result), encoding="utf-8")
+    atomic(out / "report.json", encode(result))
 
 
 def inspect(result, path):
