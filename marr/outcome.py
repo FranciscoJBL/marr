@@ -1,0 +1,76 @@
+"""One compact, checked receipt for the coordinating chat."""
+
+import json
+from collections import Counter
+
+from .archive import inspect
+from .checkpoints import source
+from .config import goal
+from .kernel import encode, require
+from .meter import measurements, tickets
+
+
+def audit(directory, expected=None):
+    path = source(directory)
+    report = json.loads((path / "report.json").read_text(encoding="utf-8"))
+    require(report["version"] == 5, "Audit requires a v1 archive")
+    root = report["root"]
+    if expected is not None:
+        require(encode(goal(expected)) == encode(root["goal"]), "Changed question")
+    _, certificates = inspect(report, path)
+    status = report["status"]
+    measurements(report)
+    usage = report["usage"]
+    backend = report["settings"]["backend"]
+    remote = backend in ("chat", "plan")
+    previous = [*report["previous"], report]
+    total = [r["usage"]["total_tokens"] for r in previous]
+    used, limit = usage["total_tokens"], usage["max_tokens"]
+    remaining = max(0, limit - used) if remote and used is not None else None
+    roles = Counter(t["role"] for t in tickets(report))
+    reason = root.get("reason", "")
+    category = status
+    if status == "paused":
+        if "interrupted" in report:
+            category = "interrupted"
+        elif usage.get("unconfirmed_reservation") or "zero provider usage" in reason:
+            category = "unreconciled_usage"
+        elif usage.get("subscription", {}).get("stop"):
+            category = "plan_guard"
+        elif reason.startswith("Host "):
+            category = "host_interrupted"
+        elif remaining == 0 or "token budget" in reason.lower() or "token allowance" in reason.lower():
+            category = "token_admission"
+        elif reason.startswith("Provider error"):
+            category = "provider_error"
+        else:
+            category = "pending"
+    if status == "dead_end" and root.get("stop_reviews"):
+        category = "reviewed_blocker"
+    brief = reason if len(reason) <= 800 else reason[:797].rsplit(" ", 1)[0] + "..."
+    result = dict(backend=backend, status=status, stop=category, reason=brief,
+                  replayed=status == "solved", certificates=len(certificates), round=report["round"],
+                  role_decisions=dict(roles), provider_calls=len(usage["calls"]),
+                  cost_usd=usage["cost_usd"], tokens_used=used, token_limit=limit if remote else None, tokens_remaining=remaining,
+                  all_round_tokens=sum(total) if None not in total else None,
+                  repairs=usage["repairs"], redirects=sum(not row["accept"] for row in root.get("stop_reviews", [])),
+                  report=str(path / "report.html"))
+    if category == "reviewed_blocker":
+        result["missing"] = root["stop_reviews"][-1]["missing"]
+    if status == "solved":
+        last = root["attempts"][-1]
+        result.update(answer=root["answer"], basis=root["origin"], negative_control="negative_control" in last,
+                      assumptions=sorted({term for n in report["problems"].values() if n["status"] == "solved"
+                                          for term in n["candidate"]["assumptions"]}))
+    if "subscription" in usage:
+        result["plan_points"] = usage["subscription"]["points"]
+    if backend == "handoff":
+        result["accounting"] = "Host-managed workers. Identities and token consumption are not provider-verified."
+        result["host_decisions"] = usage.get("host_decisions")
+    if status == "paused":
+        result["pending"] = root.get("next")
+    for key in ("answer", "assumptions", "missing"):
+        if key in result and len(encode(result[key])) > 4096:
+            result.pop(key)
+            result[key + "_report"] = str(path / "report.json")
+    return result

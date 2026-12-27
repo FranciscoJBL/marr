@@ -16,7 +16,7 @@ marr run --goal "Find a minimum cover" --success "Prove minimality" --provider c
 
 Run `marr quota codex` to see the current percentages and reset timestamps without generating a model response. The [Codex app server](https://developers.openai.com/codex/app-server/) must support `account/rateLimits/read` and have writable local state. MARR opens a short-lived stdio connection and extracts primary and secondary windows across reported buckets. It never requests reset credits or reads authentication files.
 
-Each call uses [Codex non-interactive mode](https://developers.openai.com/codex/noninteractive/) with an ephemeral session, read-only sandbox and a fresh working directory. Check that your CLI supports the options in [plans.py](../marr/plans.py). Update an incompatible CLI before running.
+Each call uses [Codex non-interactive mode](https://developers.openai.com/codex/noninteractive/) with an ephemeral session, read-only sandbox and a fresh working directory. MARR disables shell access, memories, apps, plugins, nested delegation and built-in web search for these decisions. The caller supplies only the problem and authorized supporting material. Check that your CLI supports the options in [plans.py](../marr/plans.py). Update an incompatible CLI before running.
 
 ### Claude Code
 

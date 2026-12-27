@@ -51,6 +51,7 @@ def command(model):
     if provider == "codex":
         args = ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check",
                 "--ignore-user-config", "--sandbox", "read-only", "--disable", "shell_tool",
+                "--disable", "memories", "--disable", "apps", "--disable", "plugins",
                 "--disable", "multi_agent", "--disable", "multi_agent_v2", "-c", 'web_search="disabled"']
     else:
         args = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--tools", "",

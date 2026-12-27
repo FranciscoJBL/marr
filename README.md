@@ -17,15 +17,17 @@ python -m marr demo --out runs/census
 python -m marr replay runs/census/problem.json runs/census
 ```
 
-Two local programs compute and independently check regional population coverage. Open `runs/census/report.html` for the result or `runs/census/.marr/monitor.html` to inspect the decisions. The demo makes zero model calls. Running `python -m marr` also starts it.
+Two local programs compute and independently check regional population coverage. Open `runs/census/report.html` for the result or `runs/census/.marr/monitor.html` to inspect the decisions. The demo makes zero model calls. Running `python -m marr` without arguments prints help.
 
-Install with `python -m pip install .` in a virtual environment to use the `marr` command anywhere. Install the shared instructions for Codex, Claude Code and Gemini CLI in a trusted project with `marr skill --install .`. Gemini can coordinate local work or an approved API. Native subscription accounting covers Codex and Claude Code.
+Install with `python -m pip install .` in a virtual environment to use the `marr` command anywhere. Install the shared instructions for Codex, Claude Code and Gemini CLI in a trusted project with `marr skill --install .`. Reinstalling updates the previous stock instructions and preserves custom edits. Gemini can coordinate local work or an approved API. Native subscription accounting covers Codex and Claude Code.
 
 ## Find the next experiment
 
 Use `marr reflect RUN_A RUN_B` to look for repeated work and single-setting differences in selected archives. Each proposal includes evidence, a prediction and a control. Evaluate a fresh pair with `marr reflect RUN_A RUN_B --test CONTROL TRIAL`. A run can also surface a proposal automatically when reviewing evidence takes multiple reads. MARR leaves the experiment and any policy changes to the operator. [Try the offline example](docs/reflection.md).
 
 ## Ask a question
+
+From a coding assistant, keep the chat as coordinator. Pass only your question, criterion, data and constraints. Start independent workers with `marr run`. Ask for `--brief --quiet` to keep the conversation small. Use [host-managed workers](docs/protocol.md#host-managed-workers) only when a trusted host supplies separate agents and handles their costs. A demo or a pair of local programs cannot demonstrate model behavior.
 
 Run `marr run` interactively or provide JSON.
 
@@ -44,8 +46,11 @@ Before sending data to a provider, review the [account setup](docs/subscriptions
 ```sh
 marr run --goal "Is 18274 prime?" --success "Give a proof either way" \
   --provider codex --max-tokens 0 --plan-percent 0 --out runs/first
+marr audit runs/first
 marr findings runs/first
 ```
+
+The receipt separates model calls, host decisions and offline work. It reports available tokens, the stop reason and verification status. A model researcher needs a second judgment to abandon the main question. A feasible next step continues under the same allowance. To approve a solution, the verifier must also supply a plausible wrong answer that fails the same check. A single negative control cannot establish that the check covers every requirement.
 
 To resume, inspect the previous record and explicitly authorize a new allowance. The following shell variables stand for ceilings you have approved.
 

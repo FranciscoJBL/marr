@@ -7,6 +7,7 @@ import time
 
 from . import archive, graph
 from .artifacts import Attachments
+from .assurance import challenge
 from .chat import BadResponse
 from .checkpoints import Snapshots
 from .config import Exhausted, config, goal
@@ -38,6 +39,7 @@ class Research:
         self.run_id = archive.run_id()
         self.cfg = config({} if settings is None else settings)
         self.round = Round(self.cfg, agents)
+        self.agentic = self.round.remote or self.round.hosted
         self.out = Path(output) if output else None
         self.monitor = Monitor(self.out, "research", self.cfg.get("trace", "full"))
         self.progress, self.resume = progress, resume
@@ -132,9 +134,13 @@ class Research:
             ctx["candidate"] = self.evidence_view(n["candidate"])
         ctx["dependencies"] = [self.summary(self.nodes[key]) for key in n["dependencies"]]
         if role == "verifier":
-            if n["status"] == "literature":
+            if n["status"] == "assessing":
+                ctx.update(phase="obstacle", obstacle=n["obstacle"], recent=n["history"][-3:])
+            elif n["status"] == "literature":
                 ctx.update(phase="literature", evidence=n["literature"])
             else:
+                if self.agentic and n["id"] == "R":
+                    ctx["require_control"] = True
                 ctx.update(phase="validation", validation=n["attempts"][-1]["reason"],
                            artifacts=n["artifacts"], references=n["references"])
         else:
@@ -230,7 +236,7 @@ class Research:
         if "read" in reply:
             require(set(reply) <= {"read", "offset", "length", "note"}, "Request a resource by itself")
             key = reply["read"]
-            extra = {k: ctx[k] for k in ("note", "formats", "repair") if k in ctx}
+            extra = {k: ctx[k] for k in ("note", "formats", "repair", "next_step") if k in ctx}
             if key == "formats":
                 extra["formats"] = True
                 for field in ("resource", "previous_resources"):
@@ -246,7 +252,10 @@ class Research:
             return
         if role == "verifier":
             require("need" not in reply, "Only the researcher can request dependencies")
-            review(self, n, reply)
+            if n["status"] == "assessing":
+                challenge(self, n, reply)
+            else:
+                review(self, n, reply)
             return
         if "search" in reply:
             query = text(reply["search"], "search")
@@ -278,8 +287,12 @@ class Research:
                 n["hypotheses"].append(proposal)
         if "dead_end" in reply or reply.get("status") == "dead_end":
             reason = text(reply.get("dead_end", reply.get("reason")), "dead_end")
-            n["status"] = "dead_end"
-            self.remember(n, "dead_end", reason)
+            if self.agentic and n["id"] == "R":
+                n.update(status="assessing", obstacle=reason)
+                self.remember(n, "obstacle", reason)
+            else:
+                n["status"] = "dead_end"
+                self.remember(n, "dead_end", reason)
             return
         if "evidence" in reply and "answer" not in reply and "candidate" in n:
             prior = n["candidate"]
@@ -363,9 +376,11 @@ class Research:
             if not self.round.remote:
                 state = fingerprint([n["id"], role, reply, ctx.get("candidate"), ctx.get("dependencies"),
                                      ctx.get("contract"), ctx.get("references"), ctx.get("resource"),
+                                     ctx.get("next_step"), ctx.get("obstacle"),
                                      ctx.get("formats"), ctx.get("note"), ctx.get("previous_resources"), ctx.get("peer")])
                 if state in self.seen:
-                    raise Exhausted("Local program repeated the same decision without progress")
+                    source = "Host worker" if self.round.hosted else "Local program"
+                    raise Exhausted(source + " repeated the same decision without progress")
                 self.seen.add(state)
             await self.process(n, role, reply, call, ctx)
             if "read" in reply and "rejected_id" in pending:
@@ -374,7 +389,8 @@ class Research:
             self.round.stop = str(exc)
         except (BadResponse, SyntaxError, RecursionError, ValueError) as exc:
             if not self.round.remote and ctx.get("repair") == clean(str(exc))[:500]:
-                self.round.stop = "Local program repeated an invalid response"
+                source = "Host worker" if self.round.hosted else "Local program"
+                self.round.stop = source + " repeated an invalid response"
             self.correction(n, exc, reply)
         except (RuntimeError, OSError, KeyError, IndexError, TypeError) as exc:
             self.round.stop = f"Provider error. {str(exc)[:300]}"

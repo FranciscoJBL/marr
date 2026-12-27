@@ -8,6 +8,7 @@ from .config import Exhausted
 from .delivery import deliver
 from .decisions import guidance
 from .kernel import encode, require
+from .handoff import Handoff
 from .meter import Ledger
 from .plans import Plan
 
@@ -15,7 +16,11 @@ from .plans import Plan
 class Round:
     def __init__(self, cfg, agents):
         self.cfg = cfg
-        if agents is None:
+        self.hosted = isinstance(agents, Handoff)
+        if self.hosted:
+            require(cfg["backend"] == "custom" and cfg["limits"]["max_parallel"] == 1
+                    and cfg["limits"]["max_tokens"] == 0, "Handoffs require serial, host-managed work")
+        elif agents is None:
             require(cfg["backend"] in ("plan", "chat"), "Select a provider or supply local programs")
             agents = Plan(cfg) if cfg["backend"] == "plan" else Chat(cfg)
         else:
@@ -42,6 +47,11 @@ class Round:
                 stats[field] = sum(c[field] for c in self.calls)
         else:
             stats["local_calls"] = self.calls
+        if self.hosted:
+            for key in stats:
+                if key.endswith("_tokens") or key == "cost_usd":
+                    stats[key] = None
+            stats["host_decisions"] = len(self.agents.workers)
         return stats
 
     async def invoke(self, role, ctx, ticket, notify, *, blobs, nodes):
