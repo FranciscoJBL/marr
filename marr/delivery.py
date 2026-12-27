@@ -91,6 +91,11 @@ def deliver(ctx, blobs, nodes, window, fits):
         if node.get("status") == "solved" and row["id"] not in reading:
             scope = dict(success=node["goal"]["success"], assumptions=node["candidate"]["assumptions"])
             include(row, "scope", scope, len(encode(scope)))
+    # A fresh parent needs the constraint behind each request, after answers and scope.
+    if "phase" not in ctx and ctx.get("id") in nodes and ctx["id"] not in reading:
+        for row in ctx["dependencies"]:
+            why = nodes[ctx["id"]]["dependencies"][row["id"]]["why"]
+            include(row, "why", why, len(why.encode()))
     # A peer is optional, even its instructions cost tokens. Deliver it last and whole.
     if peer:
         include(ctx, "peer", peer, len(encode(peer)))

@@ -45,7 +45,7 @@ def guidance(role, ctx):
                                          (not ctx.get("level") and "contract" not in ctx))
     if role == "verifier":
         if ctx.get("phase") == "obstacle":
-            lines.append('Assess whether to stop. Look for a materially different feasible '
+            lines.append('Distinguish a blocked strategy from a blocked goal. Look for a materially different feasible '
                          'approach or a way to validate a partial result. If possible return accept false '
                          'with "next_step". Accept stopping only for a concrete blocker and specify "missing". '
                          'Remaining tokens are a ceiling. Never infer a negative answer from failed search.')
@@ -73,7 +73,10 @@ def guidance(role, ctx):
             '(text, object or list). Hypotheses are optional.',
             'If needed, use "need":[{"problem":"...","success":"...","why":"..."}] or '
             '"need":[{"purpose":"validation","why":"..."}] for a missing check. '
-            'Try another viable route after a failed attempt. Report a concrete blocker with {"dead_end":"reason"}.'])
+            'If evidence rules out your strategy but leaves the goal open, return "need" now for the smallest '
+            'unresolved change that could unblock it while work is authorized. Give the constraint and evidence '
+            'in "why". A failed attempt alone warrants trying another route. '
+            'Use {"dead_end":"reason"} to stop only when no feasible work remains.'])
         discovery = "peer" in ctx or ctx.get("resource", {}).get("id") == "tree" or "formats" in ctx
         if discovery and not ctx.get("level"):
             lines.append('Peer hints are leads. Check scope. Link necessary work on the same data with '

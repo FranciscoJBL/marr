@@ -10,7 +10,7 @@ The research unit is a problem. The runtime enforces boundaries that have to hol
 | Every claim must be traceable to its supporting evidence. | Send the evidence needed for the next decision when it fits. Preserve the rest by reference. |
 | An agent may assume multiple responsibilities unless doing so compromises the independence of a decision. | The problem owner coordinates its own research. A separate verifier evaluates a passing candidate. |
 | Spend only authorized resources. | Corrections, retries and further investigations draw on the same budget. Preserve completed work and ask before spending more. |
-| Stop an approach when there is no useful next step. | A local dead end can inform another approach without declaring the original question impossible. |
+| Separate a blocked strategy from a blocked goal. | When evidence rules out a strategy, request the smallest unresolved change that could unlock progress while work is still authorized. A failed attempt alone does not justify subdivision. |
 
 ## Interactions worth testing
 

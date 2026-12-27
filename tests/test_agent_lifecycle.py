@@ -77,6 +77,41 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "Changed question"):
             audit(self.out, dict(QUESTION, problem="Different question"))
 
+    def test_blocked_strategy_with_a_need_keeps_work_and_review_in_one_round(self):
+        change = dict(problem="What is the subtotal without the last entry?",
+                      success="Add the first two terms.", data={"xs": [3, 5]},
+                      why="Recover the prefix from the input.")
+        r = self.fixture([dict(**BLOCK, need=[change]), compute, check, compute, check])
+        self.assertEqual([c["id"] for c in self.inputs], ["R", "P1", "P1", "R", "R"])
+        why = self.inputs[1]["requests"][0]["why"]
+        self.assertIn(BLOCK["dead_end"], why)
+        self.assertIn(change["why"], why)
+        self.assertEqual(self.inputs[3]["dependencies"][0]["why"], why)
+        self.assertEqual(self.inputs[3]["dependencies"][0]["answer"], 8)
+        self.assertNotIn("why", self.inputs[4]["dependencies"][0])
+        self.assertNotIn("stop_reviews", r["root"])
+        receipt = audit(self.out, QUESTION)
+        self.assertEqual((receipt["round"], receipt["tokens_used"], receipt["answer"]), (1, 250, 16))
+        self.assertEqual(receipt["certificates"], 2)
+
+    def test_an_invalid_escape_route_does_not_close_or_weaken_the_problem(self):
+        circular = dict(**QUESTION, why="Try the identical question again.")
+        self.fixture([dict(**BLOCK, need=[circular]), compute, check])
+        self.assertIn("Circular dependency", self.inputs[1]["repair"])
+        self.assertEqual(audit(self.out, QUESTION)["answer"], 16)
+
+    def test_local_obstacle_pauses_before_dispatch_and_can_resume(self):
+        change = dict(problem="Compute the first subtotal.", success="Return its value.",
+                      data={"xs": [3, 5]}, why="The prefix is missing.")
+        r = self.fixture([(dict(**BLOCK, need=[change]), 10000)], limit=15000, output=10000)
+        self.assertEqual(len(self.inputs), 1)
+        self.assertEqual(r["problems"]["P1"]["status"], "paused")
+        self.assertEqual(audit(self.out)["stop"], "token_admission")
+        first, self.out = self.out, self.base / "next"
+        self.fixture([compute, check, compute, check], resume=first)
+        self.assertIn(BLOCK["dead_end"], self.inputs[0]["requests"][0]["why"])
+        self.assertEqual(audit(self.out, QUESTION)["all_round_tokens"], 10200)
+
     def test_stop_needs_a_missing_resource_and_is_never_a_negative_answer(self):
         reason = dict(accept=True, reason="A necessary observation is absent.")
         self.fixture([BLOCK, reason, dict(reason, missing="An additional measurement.")])

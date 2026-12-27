@@ -94,8 +94,8 @@ class Research:
     def add(self, spec, parent=None):
         return graph.add(self, spec, parent)
 
-    def attach(self, parent, requests):
-        return graph.attach(self, parent, requests)
+    def attach(self, parent, requests, *, obstacle=None):
+        return graph.attach(self, parent, requests, obstacle=obstacle)
 
     def resource(self, key, offset, length=None):
         require(type(key) is str and type(offset) is int and offset >= 0, "Expected ID and integer byte offset")
@@ -288,8 +288,11 @@ class Research:
             proposal["timing"] = "exploratory" if "answer" in reply or "candidate" in n else "prior"
             if not n["hypotheses"] or n["hypotheses"][-1] != proposal:
                 n["hypotheses"].append(proposal)
+        reason = None
         if "dead_end" in reply or reply.get("status") == "dead_end":
             reason = text(reply.get("dead_end", reply.get("reason")), "dead_end")
+        # An explicit dependency scopes the dead end to the approach, even below the root.
+        if reason and "need" not in reply:
             if self.agentic and n["id"] == "R":
                 n.update(status="assessing", obstacle=reason)
                 self.remember(n, "obstacle", reason)
@@ -309,7 +312,7 @@ class Research:
             except (Invalid, SyntaxError, RecursionError) as exc:
                 raise RejectedContract(str(exc)) from exc
         if "need" in reply:
-            self.attach(n, reply["need"])
+            self.attach(n, reply["need"], obstacle=reason)
             if any(e.get("purpose") != "validation" for e in reply["need"]):
                 n["needs_revision"] = True
             elif "contract" not in n:

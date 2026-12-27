@@ -1,7 +1,7 @@
 """Own problem creation, identity and cycle-free attachment of dependency batches."""
 
 from .coordination import target_id
-from .decisions import check_spec, dependency, signature
+from .decisions import check_spec, dependency, signature, text
 from .kernel import require
 
 
@@ -23,7 +23,7 @@ def add(engine, spec, parent=None):
     return n
 
 
-def attach(engine, parent, requests):
+def attach(engine, parent, requests, *, obstacle=None):
     require(type(requests) is list and requests, "Expected a nonempty need list")
     prepared = {}
     for request in requests:
@@ -32,6 +32,9 @@ def attach(engine, parent, requests):
             source = request["id"]
             request = engine.peers.expand(parent, request, engine.nodes)
         spec, why = dependency(parent, request)
+        if obstacle:
+            why = text(f"{why}\nBlocked approach: {obstacle}", "why")
+            request = dict(request, why=why)
         identity = signature(spec)
         if identity in prepared:
             require(not linked and not prepared[identity][-1], "Request each linked dependency once")
