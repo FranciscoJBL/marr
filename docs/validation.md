@@ -70,3 +70,25 @@ The [integration tests](../tests/test_validation.py) compute minimum transfers o
 The installed [registry](../marr/validation.py) maps a fixed name to a description, `validate(spec)` and `check(machine, spec, data, answer)`. Validate structure, bound the work and return a boolean for a definite verdict. Raise `Invalid` for malformed input or an inconclusive check. Test positive and negative cases, errors, calibration and replay. A new adapter requires a reviewed package change. An agent can propose an implementation as an inert artifact.
 
 The compiler embeds trusted local source only. The verifier regenerates the bytes before running the isolated process. A contract cannot supply a command, module path or executable attachment. Python-only certificates retain the original kernel bytes. Changes to embedded implementations can affect reproducibility, so preserve the exact MARR revision used for a study. The package ships no Lean toolchain or general simulator. Domain assumptions, measurement validity and external replication require separate evidence.
+
+## Additional bounded witnesses
+
+These contracts accept only `kind` and `format`. They work as direct checks and as answers to calibration problems. Ask for `{"read":"formats"}` for the witness shapes. The compiler includes the additional implementations only when required. Original Python and shortest-path certificates keep their existing byte representation.
+
+| Kind | Input and answer | Limit of the conclusion |
+| --- | --- | --- |
+| `paired_sign` | `differences` contains up to 1,024 signed integer pairs' differences. Return `positive`, `negative` and `p` as a reduced numerator-denominator pair. | Exact two-sided sign test, excluding zeros. A fair, independent sign model is an assumption for the reviewer. All ties are inconclusive. |
+| `linear_trace` | Provide a square integer `matrix`, an `initial` vector and `steps`. Return every state including the initial one. | Verifies the deterministic recurrence, up to 32 dimensions and 256 transitions. It cannot establish model fit to real observations. |
+| `evidence_table` | Each row in `sources` has a distinct `id`, a `group` and a `stance` of support, oppose or unclear. Return each group's sorted distinct stances. | Checks a supplied coding table, preserving dissent. Source authenticity, independence, coding and external validity remain review questions. This cannot produce a literature consensus by itself. |
+| `natural_fold` | Provide `op` of sum or product and 1–64 integer `terms` between 0 and 1,000,000. Return an integer. | Computes the closed expression. A separate Lean 4 theorem can check the equality. |
+
+### Lean 4 cross-check
+
+After solving a question with a pinned `natural_fold` contract, run the following.
+
+```sh
+marr lean problem.json runs/result --out Result.lean
+lean Result.lean
+```
+
+The exporter replays the result and emits only bounded decimal literals, natural-number operations and a fixed proof. The generic archive reader never executes Lean code. Export alone returns `lean_checked=false`. The separate Lean process must succeed to claim a formal cross-check. CI runs `python tools/check_lean.py` with a pinned Lean toolchain on both operations and requires both false equalities to fail. This covers closed arithmetic, not arbitrary theorem proving. No external tool is required for ordinary Python replay.

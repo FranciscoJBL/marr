@@ -43,6 +43,10 @@ def main():
     reflection.add_argument("--record", action="store_true", help="Append one tested design to --history")
     reflection.add_argument("--id", help="Design ID to record when several proposals are present")
     reflection.add_argument("--out", help="New JSON file for the proposals and any paired results")
+    lean = sub.add_parser("lean", help="Export a replayed natural_fold proof for external Lean checking")
+    lean.add_argument("problem")
+    lean.add_argument("directory")
+    lean.add_argument("--out", required=True)
     watch = sub.add_parser("watch", help="Watch live events on a private loopback URL")
     watch.add_argument("directory", help="Run output directory. It may not exist yet.")
     watch.add_argument("--port", type=int, default=0, help="Local port, selected automatically by default")
@@ -128,6 +132,10 @@ def main():
         if args.command == "experiment":
             from .trials import experiment as run_experiment
             print(json.dumps(run_experiment(args), indent=2))
+            return 0
+        if args.command == "lean":
+            from .formal import export
+            print(json.dumps(export(read(args.problem), args.directory, args.out), indent=2))
             return 0
         if args.command == "benchmark":
             from .benchmark import benchmark as run_benchmark
