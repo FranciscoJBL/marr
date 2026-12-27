@@ -178,6 +178,7 @@ class Research:
         if n["level"]:
             try:
                 check_spec(c["answer"], n["level"] - 1)
+                require("answer_schema" not in c["answer"], "Set answer_schema on the target, not a calibration answer")
             except (ValueError, SyntaxError) as exc:
                 raise Invalid(f"This dependency requires an executable contract in answer. {exc}") from exc
         c["evidence"] = self.store(n, encode(evidence).encode())
@@ -192,6 +193,8 @@ class Research:
             return
         if "contract" in n and rule == n["contract"]:
             return
+        if "answer_schema" in n["goal"] and type(rule) is dict and "answer_schema" in rule:
+            require(rule["answer_schema"] == n["goal"]["answer_schema"], "Cannot replace the problem answer_schema")
         n.update(contract=check_spec(rule, n["level"]), origin=origin)
         if origin != "dependency":
             n.pop("method_source", None)

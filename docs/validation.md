@@ -12,17 +12,47 @@ marr replay PROBLEM_JSON RESULTS
 marr pin PROBLEM_JSON RESULTS NEW_PROBLEM_JSON
 ```
 
-Findings include completed witnesses and reviewed method problems across the graph. Replay requires a solved root. Pin exports a rule for human review before a separate run. Each solution records how its rule was obtained. An input rule is fixed. A proposed, imported or dependency-derived rule warrants particular scrutiny. A solved status reports the passing computation and independent acceptance within that scope.
+Findings include completed witnesses and reviewed method problems across the graph. Replay requires a solved root. Pin exports only a rule with a reviewed alternative and a rejected negative control. Inspect it before a separate run. Each solution records how its rule was obtained. An input rule is fixed. A proposed, imported or dependency-derived rule warrants particular scrutiny. A solved status reports the passing computation and independent acceptance within that scope.
 
 ## Use earlier work
 
 - `--resume RESULTS` restores a paused or abandoned investigation under a fresh allowance. The previous archive stays intact.
 - `marr memory RESULTS ... --out runs/memory.json` saves a local list of selected format 5 archives under the file’s parent directory. `--memory runs/memory.json` loads them for a study or run. Each source is replayed and checked against its fingerprint. Select only archives approved for the destination provider. Keep the list private. The file contains relative paths and fingerprints.
 - `--reuse RESULTS` imports replayed witnesses for matching problems and methods. Each use receives a new check and independent decision. V1 inputs include original evidence by digest.
-- `--reuse-methods RESULTS` offers reviewed methods from matching method problems. It cannot change a pinned rule.
+- `--reuse-methods RESULTS` offers replayed validators from direct answers or calibrated method problems on the same target. A recorded failure on an equivalent alternative in any selected archive withholds the same rule for that target. A fixed input rule always wins.
 - `--regressions-from RESULTS/regressions.json` rechecks known false positives. Inspect the records first. Use `--dispute ID` to request independent reconsideration of a specific imported judgment. An unresolved negative blocks the proposed method.
 
 When multiple imports disagree, MARR withholds the affected witnesses. It compares declared assumptions and answers under the same question, data, criterion and rule. For opposite Boolean answers it also checks across methods for the same question. Multiple valid witnesses can exist. Review the source IDs from `marr memory` before choosing a narrower set. A new investigation can compute its own answer independently. Conflicting imported methods also fall back to fresh work. Explicit method and regression imports remain separate choices.
+
+## Answer structure
+
+Declare a closed `answer_schema` at the top of a problem when the response format matters. It remains fixed across repairs, imports, dependencies on validation and replay. This example accepts an integer and a variable-length list of integer triples.
+
+```json
+{
+  "answer_schema": {
+    "extra": "int",
+    "policy": [["int", "int", "int"]]
+  }
+}
+```
+
+Objects require exactly the listed fields at every depth. A one-item list repeats its item zero or more times. Longer lists describe fixed rows. The leaves are `int` and `str`. A top-level `bool` is available for claims. The standalone certificate checks the original type before converting a Boolean claim to 1 or 0. Use the mathematical rule for value ranges, nonempty routes, relationships between fields and the objective.
+
+Without a fixed schema a researcher can propose `contract.answer_schema` on a direct rule. Supply the schema on the target when asking a dependency for a method. Calibration tests the method itself. The benchmark applies declared schemas before scoring each arm. A format error fails the answer but cannot substitute for a semantic negative control. Existing questions without a schema retain their previous behavior. MARR never infers fields from free text or the first candidate.
+
+## What may be reused
+
+A successful result records `validation_scope` separately from the rule's origin and the target fingerprint.
+
+| Scope | Evidence | Permitted use |
+| --- | --- | --- |
+| `witness` | The reviewed answer passed. An alternative was absent or rejected. | Replay or offer the same witness for a fresh check and review. |
+| `validator` | A distinct valid alternative also passed and a relevant negative failed. | Offer the rule on the same target. A new candidate still needs a check and review. |
+
+For direct decisions, the verifier explains why the second answer is valid. The engine substitutes that answer with identical evidence, assumptions, data and rule. It records a failed alternative as a limit on reuse. A malformed control or execution error returns to the author for correction. Reviewers should reject a method outright if the failed alternative undermines the original proof. The engine can test how a predicate behaves. The independent reviewer judges whether the alternative preserves the original criterion.
+
+For a calibration, promotion needs two distinct passing examples and a rejected example on the actual target data within its declared schema. Other examples can inform the review but cannot earn promotion. Earlier archives remain available as evidence. Archives without scope records cannot supply standalone validators. Passing these finite tests does not establish correctness on every possible input.
 
 ## Executable methods
 

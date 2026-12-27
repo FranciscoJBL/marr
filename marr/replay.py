@@ -15,6 +15,7 @@ def replay(source, directory):
                 "Incomplete result or changed problem")
         _, certificates = inspect(result, directory)
         return dict(status="solved", basis=result["root"]["origin"], certificates=certificates,
+                    validation_scope=result["root"]["attempts"][-1].get("validation_scope", "witness"),
                     answer=result["root"]["answer"])
     from .legacy import complete
     return complete(source, directory, result)
@@ -38,9 +39,13 @@ def checked_findings(directory, *, evidence=None, current=False):
 
 def pin(source, directory, destination):
     """Export the proposed contract for review before a separate run."""
-    replay(source, directory)
-    report = json.loads((Path(directory) / "report.json").read_text(encoding="utf-8"))
-    pinned = {**source, "contract": report["root"]["contract"]}
+    report, _ = checked_findings(directory, current=True)
+    root = report["root"]
+    require(report["status"] == "solved" and encode(goal(source)) == encode(root["goal"]),
+            "Incomplete result or changed problem")
+    require(root["attempts"][-1].get("validation_scope") == "validator",
+            "Witness only. Pin requires a reviewed alternative and a rejected negative control")
+    pinned = {**source, "contract": root["contract"]}
     with Path(destination).open("x", encoding="utf-8") as file:
         json.dump(pinned, file, ensure_ascii=False, indent=2)
         file.write("\n")

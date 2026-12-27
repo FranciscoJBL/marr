@@ -2,7 +2,7 @@
 
 ## Problems and decisions
 
-Input has nonempty `problem` and `success` strings, optional bounded `data` and an optional pinned `contract`. Each role returns one JSON object. The [decision instructions](../marr/decisions.py) describe the current decision. When proposing a check, the researcher sees the kernel vocabulary immediately. Request extended syntax and representation limits with `{"read":"formats"}`. A supplied input contract stays pinned.
+Input has nonempty `problem` and `success` strings, optional bounded `data`, an optional [answer schema](validation.md#answer-structure) named `answer_schema` and an optional pinned `contract`. Each role returns one JSON object. The [decision instructions](../marr/decisions.py) describe the current decision. When proposing a check, the researcher sees the kernel vocabulary immediately. Request extended syntax and representation limits with `{"read":"formats"}`. A supplied input contract stays pinned.
 
 ### Researcher
 
@@ -58,6 +58,20 @@ An active dependency is awaited. A solved dependency returns its summary, with `
 A passing computation triggers a separate decision with the question, contract, candidate, evidence references, validation result, attachments and dependency summaries. Read more evidence as needed. Explain which relevant failure the method excludes. Challenge a check that merely restates the proposed answer, even if the answer happens to be correct. Return `{"accept":true,"reason":"..."}` or reject with a concrete objection. On rejection, `invalid_method: true` withdraws an unpinned rule and returns it to the researcher with the review reason. An acceptance cannot also flag a method as invalid or submit a counterexample. A `counterexample` must actually pass the challenged check to be retained as a false positive. Treat imported negatives as claims subject to inspection. To overrule disputed negatives, list all their IDs in order under `resolve` and explain the decision. The separate literature phase uses the [consensus protocol](observability.md#search-and-evidence).
 
 When `require_control` is true, acceptance also requires `negative_control`. Recompute the result independently and change a relevant value in the answer. Preserve its type and object keys. MARR substitutes the changed answer into the same contract with the original evidence. Only an explicit failed clause counts. A timeout, an exception, an unchanged answer or another passing value requires correction. Explain why the change should fail. A check that admits a genuinely wrong answer should be rejected. The accepted control is bound to the review and checked again on replay. Earlier archives and local study interfaces remain readable.
+
+For a structured answer (list or object) when `require_control` is true, supply a distinct valid `positive_control` with `positive_reason`, or explain in `no_alternative` why no equivalent witness is available. A scalar answer may omit this pair. A positive control always requires a negative one. Preserve the top-level type and object keys, and keep the evidence unchanged. For example, permuting independent rows of an unordered decomposition preserves its sum. Adjusting a summand without compensating elsewhere can break it.
+
+```json
+{
+  "accept": true,
+  "reason": "Subtracting the first summand from 13 gives the second. The negative sums to 12.",
+  "negative_control": {"rows": [[6, "first"], [6, "second"]]},
+  "positive_control": {"rows": [[7, "second"], [6, "first"]]},
+  "positive_reason": "The two labelled rows are unchanged and their order is immaterial."
+}
+```
+
+The engine assigns [validation scope](validation.md#what-may-be-reused). In the audit receipt, `positive_control` is true, false or null according to whether the alternative passed, failed or was absent. The archive records the actual alternative, its justification and the observed result. Replay checks the binding and reruns the controls. A review of a method problem uses its calibration cases instead of submitting additional controls.
 
 ### Correction and retrieval
 

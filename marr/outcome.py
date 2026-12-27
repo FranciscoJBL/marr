@@ -60,6 +60,8 @@ def audit(directory, expected=None):
     if status == "solved":
         last = root["attempts"][-1]
         result.update(answer=root["answer"], basis=root["origin"], negative_control="negative_control" in last,
+                      validation_scope=last.get("validation_scope", "witness"),
+                      positive_control=last.get("positive_passed"),
                       assumptions=sorted({term for n in report["problems"].values() if n["status"] == "solved"
                                           for term in n["candidate"]["assumptions"]}))
     if "subscription" in usage:

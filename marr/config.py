@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass
 import math
 import re
 from .kernel import bounded, encode, require
+from .schema import schema
 
 
 ROLES = ("researcher", "verifier")
@@ -11,11 +12,17 @@ ROLES = ("researcher", "verifier")
 
 def goal(raw, *, child=False):
     require(type(raw) is dict, "Problem must be an object")
-    allowed = {"problem", "success", "data"} | (set() if child else {"contract"})
+    allowed = {"problem", "success", "data", "answer_schema"} | (set() if child else {"contract"})
     require(set(raw) <= allowed, "Unknown problem fields")
     for k in ("problem", "success"):
         require(type(raw.get(k)) is str and 0 < len(raw[k].strip()) <= 12000, f"Missing or oversized field {k}")
     require(len(encode(raw)) <= 220000, "Problem too large")
+    if "answer_schema" in raw:
+        schema(raw["answer_schema"])
+        rule = raw.get("contract")
+        if type(rule) is dict:
+            require(rule.get("answer_schema", raw["answer_schema"]) == raw["answer_schema"],
+                    "Cannot replace the problem answer_schema")
     return {**raw, "data": bounded(raw.get("data", {}))}
 
 

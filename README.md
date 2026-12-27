@@ -50,7 +50,9 @@ marr audit runs/first
 marr findings runs/first
 ```
 
-The receipt separates model calls, host decisions and offline work. It reports available tokens, the stop reason and verification status. A model researcher needs a second judgment to abandon the main question. A feasible next step continues under the same allowance. To approve a solution, the verifier must also supply a plausible wrong answer that fails the same check. A single negative control cannot establish that the check covers every requirement.
+The receipt separates model calls, host decisions and offline work. It reports available tokens, the stop reason and verification status. A model researcher needs a second judgment to abandon the main question. A feasible next step continues under the same allowance. To approve a solution, the verifier must also supply a plausible wrong answer that fails the same check. For structured answers the verifier also tests an alternative representation or explains why none is available.
+
+Use [`answer_schema`](docs/validation.md#answer-structure) to enforce exact fields and types independently of the proof. A `witness` supports the reviewed answer. A `validator` has also passed a distinct positive control and rejected a negative one on that target. Only the latter can be exported as a method. See [scope and reuse](docs/validation.md#what-may-be-reused).
 
 To resume, inspect the previous record and explicitly authorize a new allowance. The following shell variables stand for ceilings you have approved.
 
@@ -96,7 +98,7 @@ The second study repeats the check and review. The comparison is a separate, rep
 
 ## Upgrade to 1.0
 
-- Keep `problem`, `success`, optional `data` and optional `contract`. Model roles are now `researcher` and `verifier`. Use `from marr.engine import Research` for the Python entry point.
+- Keep `problem`, `success`, optional `data`, `answer_schema` and `contract`. Model roles are now `researcher` and `verifier`. Use `from marr.engine import Research` for the Python entry point.
 - Set `limits.max_tokens` explicitly for model work. Keep resource limits for agent identities, concurrency, output and timeouts. Remove trial, repair, role-call, hypothesis, depth and subdivision ceilings. See the [migration table](docs/protocol.md#configuration).
 - All new investigations use the two-role engine and archive format 5. Resume requires a v1 archive. The three published examples can be recomputed from their original inputs with `marr study`. Their answers are independently checked under the current protocol.
 - Use `marr replay` and `marr findings` to inspect archives in formats 2–4. For exact historical execution, check out the revision that produced the archive. The [original evaluation](evaluation/README.md) is pinned to its own versions.
