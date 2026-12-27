@@ -84,6 +84,10 @@ class Round:
             # Measure equivalent protocol inputs even when a local adapter uses fewer fields.
             ticket["decision_bytes"] = len(guidance(role, ctx).encode()) + len(encode(ctx))
         self.calls.append(ticket)
+        page = ctx.get("resource")
+        if (role == "verifier" and page and "candidate" in ctx
+                and page["id"] == ctx["candidate"]["evidence_id"]):
+            ticket["witness_bytes"] = page["size"]
         notify("request", ctx)
         if not self.remote:
             return await asyncio.to_thread(client.ask, role, model, deepcopy(ctx))

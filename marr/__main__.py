@@ -24,6 +24,11 @@ def main():
     parser = argparse.ArgumentParser(prog="marr", description="Multi-Agent Recursive Research with executable certificates")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(required=True, dest="command")
+    reflection = sub.add_parser("reflect", help="Derive testable coordination hypotheses from replayed runs")
+    reflection.add_argument("runs", nargs="+", metavar="RESULTS")
+    reflection.add_argument("--test", nargs=2, metavar=("CONTROL", "TRIAL"),
+                            help="Evaluate the predictions on two fresh archives")
+    reflection.add_argument("--out", help="New JSON file for the proposals and any paired results")
     watch = sub.add_parser("watch", help="Watch live events on a private loopback URL")
     watch.add_argument("directory", help="Run output directory. It may not exist yet.")
     watch.add_argument("--port", type=int, default=0, help="Local port, selected automatically by default")
@@ -52,6 +57,7 @@ def main():
     for command in (run, study):
         command.add_argument("--resume", metavar="RESULTS", help="Continue saved work with a freshly authorized round")
         command.add_argument("--max-agents", type=int, help="Distinct agent identities across the entire run")
+        command.add_argument("--evidence-bytes", type=int, help="Evidence window per decision in source bytes")
         command.add_argument("--max-parallel", type=int, help="Maximum parallel work")
         command.add_argument("--web-config", help="Opt into a bounded web search policy from a JSON file")
         command.add_argument("--trace", choices=("full", "metadata"), help="Record traffic locally, optionally omit bodies")
@@ -102,6 +108,15 @@ def main():
         if args.command == "findings":
             result, inventory = checked_findings(args.directory)
             print(json.dumps({"root_status": result["status"], **inventory}, indent=2, ensure_ascii=False))
+            return 0
+        if args.command == "reflect":
+            from .reflection import reflect
+            report = reflect(args.runs, args.test)
+            body = json.dumps(report, indent=2) + "\n"
+            if args.out:
+                with Path(args.out).open("x", encoding="utf-8") as stream:
+                    stream.write(body)
+            print(body, end="")
             return 0
         if args.command == "skill":
             print(json.dumps(install_skill(args.install), indent=2))
@@ -193,7 +208,7 @@ def main():
                 settings["web"] = read(args.web_config)
             if args.trace:
                 settings["trace"] = args.trace
-            for key in ("max_agents", "max_parallel"):
+            for key in ("max_agents", "max_parallel", "evidence_bytes"):
                 if getattr(args, key, None) is not None:
                     settings.setdefault("limits", {})[key] = getattr(args, key)
 
@@ -231,6 +246,10 @@ def main():
                        "findings": str(out / "findings.json"), "regressions": str(out / "regressions.json"),
                        "monitor": str(out / PRIVATE / "monitor.html"), "tree": str(out / "tree.json"),
                        "report": str(out / "report.html"), "tasks": str(out / "tasks/REPORT.md")}
+            from .reflection import propose
+            experiments = propose([report])
+            if experiments:
+                summary["experiments"] = experiments
             if report["status"] != "solved" and "candidate" in report["root"]:
                 summary["unverified_candidate"] = report["root"]["candidate"]
             if report["status"] in ("paused", "dead_end"):
