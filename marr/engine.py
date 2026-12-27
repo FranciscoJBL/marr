@@ -249,7 +249,7 @@ class Research:
             key = obligation(n)
             if key in self.knowledge.questions and key not in n.get("withheld", []):
                 n.setdefault("withheld", []).append(key)
-                self.remember(n, "withheld", self.knowledge.questions[key][0])
+                self.remember(n, "withheld", self.knowledge.questions[key])
             reused = self.knowledge.certificates.get(key)
             if reused:
                 link, value = reused
@@ -566,6 +566,7 @@ class Research:
                     return
                 occupied = {owner for key, owner in active.values()}
                 pool = {i for i in range(1, limits["max_agents"]) if f"researcher-{i}" not in occupied}
+
                 def priority(node):
                     # A parent one result away buys one decision of priority. Age breaks ties.
                     key = node["id"]

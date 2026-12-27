@@ -12,7 +12,8 @@ def selection(manifest):
         return {}
     path = Path(manifest)
     data = json.loads(path.read_text(encoding="utf-8"))
-    require(type(data) is dict and set(data) == {"version", "archives"} and data["version"] == 1
+    require(type(data) is dict and set(data) == {"version", "archives"}
+            and type(data["version"]) is int and data["version"] == 1
             and type(data["archives"]) is dict and data["archives"], "Invalid memory selection")
     base = path.resolve(strict=True).parent
     pins = {}
@@ -43,8 +44,6 @@ def catalog(directories, destination=None):
             names[directory.relative_to(base).as_posix()] = source
         with path.open("x", encoding="utf-8") as out:
             out.write(encode(dict(version=1, archives=names)) + "\n")
-    questions = []
-    for question, group in sorted(set(knowledge.questions.values())):
-        rows = knowledge.variants[group]
-        questions.append(dict(problem=question, sources=[rows[i] for i in sorted(rows)]))
-    return dict(archives=knowledge.imports, eligible=len(knowledge.certificates), questions=questions)
+    questions = knowledge.disagreements
+    return dict(archives=knowledge.imports, eligible=len(knowledge.certificates),
+                questions=[questions[k] for k in sorted(questions)])

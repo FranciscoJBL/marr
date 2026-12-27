@@ -1,6 +1,7 @@
 """Ask MARR a bounded question about its own recorded decisions, entirely offline."""
 
 import asyncio
+import json
 from pathlib import Path
 
 from ..coordination import fingerprint
@@ -45,9 +46,12 @@ def measurement(record):
                           for s in n["candidate"]["assumptions"]})
     profiles = sorted({fingerprint({k: v for k, v in r["settings"].items() if k != "peer_hints"})
                        for r in rounds})
-    scope = fingerprint([root.get("contract"), root.get("answer"), assumptions, profiles])
-    return dict(run=fingerprint(record), status=record["status"], scope=scope, rounds=len(rounds),
-                cost=[total(k) for k in ("subagents", "decision_bytes", "total_tokens", "web_searches")],
+    scope = dict(contract=fingerprint(root.get("contract")), answer=fingerprint(root.get("answer")),
+                 assumptions=fingerprint(assumptions), settings=fingerprint(profiles))
+    cost = [total(k) for k in ("subagents", "decision_bytes", "total_tokens", "web_searches")]
+    if any(u["unconfirmed_reservation"] or any(not c.get("total_tokens") for c in u["calls"]) for u in history):
+        cost[2] = -1
+    return dict(run=fingerprint(record), status=record["status"], scope=scope, rounds=len(rounds), cost=cost,
                 hints=total("peer_hints"), links=total("peer_links"), imports=len(set(record["imports"])))
 
 
@@ -66,4 +70,6 @@ def compare(before, after, out):
     require(result["status"] == "solved", "Comparison failed. Inspect the study record.")
     verdict = replay(goal, out)["answer"]
     (out / "problem.json").write_text(encode(goal), encoding="utf-8")
-    return dict(comparison=verdict, **data, report=str(out / "report.html"))
+    ref = result["root"]["candidate"]["evidence"]
+    details = json.loads((out / "knowledge" / ref).read_bytes())
+    return dict(comparison=verdict, evidence=details, **data, report=str(out / "report.html"))

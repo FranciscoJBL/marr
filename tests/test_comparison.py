@@ -61,7 +61,9 @@ class Comparisons(unittest.TestCase):
     def test_alternate_valid_answers_and_mismatched_goals(self):
         a = self.run_case("a", Region(min), COUNT)
         b = self.run_case("b", Region(max), COUNT)
-        self.assertEqual(compare(a, b, self.out)["comparison"], "inconclusive")
+        result = compare(a, b, self.out)
+        self.assertEqual(result["comparison"], "inconclusive")
+        self.assertEqual(result["evidence"], ["The recorded answer changed."])
         c = self.run_case("c", Region(min), dict(COUNT, success="Give any regional count."))
         with self.assertRaisesRegex(Invalid, "same initial"):
             compare(a, c, self.root / "invalid")

@@ -9,15 +9,21 @@ def decide(data):
     reasons = []
     if a["status"] != "solved" or b["status"] != "solved":
         reasons.append("Both questions must reach independent acceptance.")
-    if a["scope"] != b["scope"]:
-        reasons.append("Check the answer, method, assumptions and operating settings for changes.")
+    for key, value in a["scope"].items():
+        if b["scope"][key] != value:
+            reasons.append(f"The recorded {key} changed.")
     if -1 in a["cost"] + b["cost"]:
         reasons.append("A round lacks complete resource measurements.")
     if reasons:
         return dict(answer="inconclusive", evidence=reasons)
     delta = [y - x for x, y in zip(a["cost"], b["cost"], strict=True)]
-    changes = {(x > 0) - (x < 0) for x in delta} - {0}
-    label = {(1,): "higher", (-1,): "lower", (): "equal", (-1, 1): "mixed"}[tuple(sorted(changes))]
+    low, high = min(delta), max(delta)
+    if low < 0 < high:
+        label = "mixed"
+    elif high > 0:
+        label = "higher"
+    else:
+        label = "lower" if low < 0 else "equal"
     return dict(answer=label, evidence=dict(zip(data["units"], delta, strict=True)))
 
 

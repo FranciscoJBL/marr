@@ -89,6 +89,20 @@ class Memory(unittest.TestCase):
         fresh = self.run_case(self.b, CensusSplit(), dict(leaf, success="Give the maximum."), memory=self.file)
         self.assertEqual(fresh["usage"]["reused"], 0)
 
+    def test_reusing_a_whole_graph_preserves_shared_assumptions_once(self):
+        original = self.run_case(self.a, CensusSplit(), SPLIT)
+        self.assertEqual(original["root"]["candidate"]["assumptions"], [])
+        catalog([self.a], self.file)
+        reviewer = CensusSplit()
+        warm = self.run_case(self.b, reviewer, SPLIT, memory=self.file)
+        expected = original["problems"]["P1"]["candidate"]["assumptions"]
+        self.assertEqual(len(expected), 1)
+        self.assertEqual(warm["usage"]["subagents"], 1)
+        self.assertEqual(reviewer.calls[0][1]["candidate"]["assumptions"], expected)
+        self.assertEqual(warm["root"]["reuse"]["assumptions"], expected)
+        # A second generation must agree with the first and remain eligible.
+        self.assertEqual(catalog([self.a, self.b])["questions"], [])
+
     def test_alternative_witnesses_do_not_turn_into_false_contradictions(self):
         self.run_case(self.a, Region(min))
         self.run_case(self.b, Region(max))
