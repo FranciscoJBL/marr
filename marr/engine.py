@@ -15,6 +15,7 @@ from .decisions import binding, check_spec, dependency, parse_candidate, premise
 from .delivery import page
 from .evidence import Discovery, assess_review
 from .kernel import Invalid, encode, require, verify
+from .memory import selection
 from .observe import Monitor, clean
 from .peers import Peers
 from .proof import Compiler, Verifier, digest, proof_path
@@ -27,7 +28,7 @@ class RejectedContract(Invalid):
 
 class Research:
     def __init__(self, settings=None, agents=None, output=None, progress=None, *,
-                 resume=None, reuse=(), reuse_methods=(), regressions=(), dispute=()):
+                 resume=None, reuse=(), reuse_methods=(), regressions=(), dispute=(), memory=None):
         self.cfg = config({} if settings is None else settings)
         self.round = Round(self.cfg, agents)
         self.out = Path(output) if output else None
@@ -36,7 +37,7 @@ class Research:
         self.web = Discovery(self.cfg.get("web", {}))
         self.peers = Peers()
         self.knowledge = Knowledge()
-        self.knowledge.load(reuse, regressions, dispute, reuse_methods)
+        self.knowledge.load(reuse, regressions, dispute, reuse_methods, pins=selection(memory))
         self.nodes, self.ids, self.blobs = {}, {}, {}
         self.events, self.previous = [], []
         self.attachments = Attachments()
@@ -243,12 +244,16 @@ class Research:
         if "contract" not in n:
             return
         if "candidate" not in n and not n["attempts"]:
-            reused = self.knowledge.certificates.get(obligation(n))
+            key = obligation(n)
+            if key in self.knowledge.questions and key not in n.get("withheld", []):
+                n.setdefault("withheld", []).append(key)
+                self.remember(n, "withheld", self.knowledge.questions[key][0])
+            reused = self.knowledge.certificates.get(key)
             if reused:
                 link, value = reused
                 n.setdefault("author", "researcher-1")
                 n["reuse"] = link
-                evidence = self.knowledge.imported_evidence.get(obligation(n))
+                evidence = self.knowledge.imported_evidence.get(key)
                 if evidence:
                     n["candidate"], blobs = evidence
                     for raw in blobs.values():
@@ -281,6 +286,8 @@ class Research:
         a = dict(by=n["author"], passed=ok, reason=reason, sha256=digest(code), file=path,
                  contract=n["contract"], candidate=n["candidate"],
                  dependencies=sorted(k for k in n["dependencies"] if self.nodes[k]["status"] == "solved"))
+        if "reuse" in n:
+            a["source"] = n["reuse"]
         if a["dependencies"]:
             a["premises"] = premises(self.nodes, a["dependencies"])
         n["attempts"].append(a)
@@ -608,6 +615,7 @@ class Research:
         usage.update(peer_hints=sum("peer" in ticket for ticket in self.round.calls),
                      peer_links=sum(event["phase"] == "link" for event in self.events),
                      subdivisions=len(self.nodes)-1, web_searches=self.web.used, web_provider=self.web.provider,
+                     withheld=sum(event["phase"] == "withheld" for event in self.events),
                      reused=sum("reuse" in n for n in self.nodes.values()),
                      reused_methods=sum("imported_method" in n for n in self.nodes.values()))
         public = {k: self.cfg[k] for k in ("backend", "models", "roles", "limits", "prices",

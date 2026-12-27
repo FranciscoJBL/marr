@@ -214,6 +214,11 @@ def inspect(result, path):
             trial = dict(n, contract=a["contract"])
             require(set(a["dependencies"]) <= n["dependencies"].keys()
                     and re.fullmatch(r"researcher-[1-9][0-9]*", a["by"]), "Invalid validation provenance")
+            if "source" in a:
+                source = a["source"]
+                require(hex_id(source["run"]) and source["run"] in result["imports"]
+                        and source["scope"] == target_id(n) and hex_id(source["proof"]),
+                        "Unknown witness source")
             if "premises" in a:
                 require(a["premises"] == premises(nodes, a["dependencies"]), "Changed reviewed premise")
             payload = proof(trial, candidate, blobs)
@@ -228,15 +233,17 @@ def inspect(result, path):
             visited.append(a["file"])
         require((n["status"] == "solved") == accepted, "Missing independent acceptance")
         if accepted or n.get("next") == "verifying":
+            if n["attempts"] and "source" in n["attempts"][-1]:
+                require(n.get("reuse") == n["attempts"][-1]["source"], "Detached witness source")
             solved = sorted(k for k in n["dependencies"] if nodes[k]["status"] == "solved")
             require(n["attempts"] and a["dependencies"] == solved and
                     all(nodes[k]["status"] in TERMINAL for k in n["dependencies"]), "Pending dependencies")
         if accepted:
             require(encode(n["answer"]) == encode(a["candidate"]["answer"]) and n["contract"] == a["contract"]
-                    and n["candidate"] == a["candidate"], "Changed answer or method")
+                    and encode(n["candidate"]) == encode(a["candidate"]), "Changed answer or method")
         if n.get("next") == "verifying":
             require(n["attempts"] and "review" not in a and a["passed"] and n["contract"] == a["contract"]
-                    and n["candidate"] == a["candidate"], "Unverified pending review")
+                    and encode(n["candidate"]) == encode(a["candidate"]), "Unverified pending review")
     for key in nodes:
         require(set(nodes[key]["parents"]) == set(incoming[key]), "Invalid parent references")
     pending = ["R"]

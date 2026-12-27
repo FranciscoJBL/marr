@@ -178,6 +178,8 @@ def binding(node, attempt):
               attempt["dependencies"]]
     if "premises" in attempt:  # Original format 5 bound local IDs alone.
         fields.append(attempt["premises"])
+    if "source" in attempt:
+        fields.append({"source": attempt["source"]})
     return fingerprint(fields)
 
 
