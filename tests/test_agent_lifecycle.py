@@ -145,6 +145,45 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(self.inputs[0]["hypothesis"]["outcome"], "test_passed")
         self.assertEqual(audit(self.out)["all_round_tokens"], 10300)
 
+    def test_measurement_on_either_side_of_an_inherited_deadline(self):
+        from marr.replay import replay
+
+        proposal = dict(hypothesis="The schedule meets the deadline.", check="(answer <= 967) == 1",
+                        test=dict(problem="Measure the makespan.", success="Return the latest end time with the rows."))
+        design = dict(hypothesis="The maximum end time is the makespan.", scope="Given rows",
+                      falsifier="Any later end time or no matching operation.",
+                      contract=dict(kind="python", format="Maximum and rows",
+                                    predicate="answer['ends'] == data['ends'] and "
+                                              "answer['value'] == max(max(row) for row in answer['ends'])"))
+
+        def measure(ctx):
+            ends = ctx["goal"]["data"]["ends"]
+            return dict(answer=dict(value=max(max(row) for row in ends), ends=ends), evidence="Row maxima.")
+
+        def review(ctx):
+            ends = ctx["goal"]["data"]["ends"]
+            last = sorted(v for row in ends for v in row)[-1]
+            return dict(accept=ctx["candidate"]["answer"] == dict(value=last, ends=ends), reason="Sorted all ends.")
+
+        for value, expected in [(949, "test_passed"), (968, "test_failed")]:
+            with self.subTest(value=value):
+                self.out = self.base / str(value)
+                problem = dict(QUESTION, data=dict(QUESTION["data"], deadline=967, ends=[[10, value], [6, 52]]))
+                r = self.fixture([DESIGN, proposal, design, measure, (review, 10000)],
+                                 limit=10200, output=10000, problem=problem)
+                item = r["root"]["hypotheses"][0]
+                self.assertEqual(item["outcome"], expected)
+                self.assertEqual(item["check"]["predicate"], proposal["check"])
+                self.assertEqual(item["binding"], r["problems"]["P1"]["attempts"][-1]["review"]["binding"])
+                self.assertIn("answer['value']", item["reason"])
+                self.assertIn("boolean", item["reason"])
+                self.assertEqual(audit(self.out)["pending"], "investigating")
+                first, self.out = self.out, self.base / f"next-{value}"
+                self.fixture([compute, check], resume=first, problem=problem)
+                self.assertEqual(self.inputs[0]["hypothesis"], item)
+                self.assertEqual(self.inputs[0]["dependencies"][0]["answer"]["value"], value)
+                self.assertEqual(replay(problem, self.out)["answer"], 16)
+
     def test_exhausted_check_can_be_investigated_without_losing_the_candidate(self):
         answer = compute(dict(goal=QUESTION))
         expensive = dict(SUM, predicate="all(answer == sum(data['xs']) for i in range(100000))")
