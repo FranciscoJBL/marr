@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from .artifacts import relative
-from . import inquiry
+from . import design, inquiry
 from .handoff import Handoff
 from .assurance import assess_controls, check_stop, control
 from .config import Limits, goal
@@ -64,6 +64,12 @@ def mini(node):
     lines = [f'# {key} · {inline(node["goal"]["problem"])}', "",
              "**" + node["status"] + "** · " + inline(node.get("reason", "")), "",
              "## Success criterion", "", inline(node["goal"]["success"])]
+    if "retrieval_design" in node:
+        lines += ["", "## Retrieval criterion", "", "    " + encode(node["retrieval_design"])]
+    for d in node.get("designs", []):
+        lines += ["", "## Validation design · " + inline(d["by"]), "", inline(d["hypothesis"]),
+                  "", "Falsifier · " + inline(d["falsifier"]), "", "Scope · " + inline(d["scope"]),
+                  "", "    " + encode(d["contract"])]
     if node.get("hypotheses"):
         lines += ["", "## Hypotheses", ""]
         for item in node["hypotheses"]:
@@ -123,6 +129,7 @@ def html(result):
         scope = n["attempts"][-1].get("validation_scope") if n["attempts"] else None
         rows.append(f'<article><small>{key} · {e(n["status"])}</small><h2>{e(n["goal"]["problem"])}</h2>'
                     f'<p>{e(n["goal"]["success"])}</p><strong>{e(n.get("reason",""))}</strong>'
+                    + (code(design.brief(n)) if n.get("origin") == "validator" else "")
                     + (code(n["answer"]) if "answer" in n else "")
                     + (f'<p>Validation source · {e(n["origin"])}</p>' if "origin" in n else "")
                     + (f'<p>Validation scope · {e(scope)}</p>' if scope else "")
@@ -142,7 +149,9 @@ def html(result):
 def graph(nodes):
     return {k: {"problem": n["goal"]["problem"], "status": n["status"],
                 "dependencies": list(n.get("dependency_order", n["dependencies"])), "references": n["references"],
-                "parents": n["parents"], "level": n["level"], "hypotheses": n["hypotheses"]} for k, n in nodes.items()}
+                "parents": n["parents"], "level": n["level"], "hypotheses": n["hypotheses"],
+                **({"design": design.brief(n)} if n.get("origin") == "validator" else {})}
+            for k, n in nodes.items()}
 
 
 def write(result, out, blobs, *, linked=None):
@@ -218,6 +227,7 @@ def inspect(result, path):
             require({c["evidence"], *c["refs"]} <= set(n["references"]), "Detached candidate")
         require(read(path + "/REPORT.md") == mini(n).encode(), "Stale problem report")
         goal(n["goal"])
+        design.inspect(n)
         require(set(n["references"]) <= blobs.keys(), "Missing supporting evidence")
         for a in n["artifacts"]:
             data = read(path + "/" + relative(a))
@@ -253,7 +263,8 @@ def inspect(result, path):
                 require(a["contract"] == n["goal"]["contract"], "Changed fixed method")
             trial = dict(n, contract=a["contract"])
             require(set(a["dependencies"]) <= n["dependencies"].keys()
-                    and re.fullmatch(r"researcher-[1-9][0-9]*", a["by"]), "Invalid validation provenance")
+                    and re.fullmatch(r"(researcher|validator)-[1-9][0-9]*", a["by"])
+                    and ("design" in a or a["by"].startswith("researcher-")), "Invalid validation provenance")
             if "source" in a:
                 source = a["source"]
                 require(hex_id(source["run"]) and source["run"] in result["imports"]
@@ -267,7 +278,7 @@ def inspect(result, path):
             require(ok is a["passed"], "Validation verdict changed")
             if "review" in a:
                 review = a["review"]
-                require(ok and review["by"] == "verifier" and a["by"].startswith("researcher-")
+                require(ok and review["by"] == "verifier"
                         and review["binding"] == binding(trial, a), "Review detached from validation")
                 accepted = review["accept"] is True
                 required = key == "R" and result["settings"].get("agent_review")

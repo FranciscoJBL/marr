@@ -32,7 +32,13 @@ def attach(engine, parent, requests, *, obstacle=None):
             source = request["id"]
             request = engine.peers.expand(parent, request, engine.nodes)
         spec, why = dependency(parent, request)
-        if engine.agentic and not linked and "contract" in spec["goal"]:
+        if engine.validation_first:
+            if not linked:
+                require("contract" not in spec["goal"], "Let the child validator design its own method")
+            if spec["level"] > parent["level"]:
+                require("contract" not in parent, "Report invalid_method to reopen validation")
+                require(not parent.get("method_failed"), "A rejected method needs a different prerequisite")
+        elif engine.agentic and not linked and "contract" in spec["goal"]:
             check_proposal(spec["goal"]["contract"])
         if obstacle:
             why = text(f"{why}\nBlocked approach: {obstacle}", "why")

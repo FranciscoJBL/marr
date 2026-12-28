@@ -1,27 +1,46 @@
 """Turn candidates into certificates and bind independent reviews to the evidence."""
 
 from .assurance import assess_controls
+from .coordination import fingerprint
 from .decisions import binding, premises, proof, text
+from .design import discrepancy
 from .evidence import assess_review
 from .inquiry import evaluate
 from .kernel import encode, require
 from .proof import Compiler, Verifier, digest, proof_path
-from .regressions import challenges
+from .regressions import InadequateMethod, challenges
 
 
-def withdraw(engine, n):
+def withdraw(engine, n, gap="The prior test was insufficient."):
     """Retain the witness and archive the replaceable check for the next decision."""
     if n["origin"] == "input":
         return
-    rejected = encode({"contract": n.pop("contract")}).encode()
-    n["extra"] = {"rejected_id": engine.store(n, rejected)}
+    rejected = n.pop("contract")
+    if n["origin"] == "dependency":
+        n["method_failed"] = True
+    if n["origin"] != "validator":
+        ref = engine.store(n, encode({"contract": rejected}).encode())
+    if engine.validation_first:
+        # A fresh design must not inherit the old answer, its evidence or a raw repair packet.
+        n.pop("extra", None)
+        n["gap"] = gap + " Seek a different discriminator or a prerequisite."
+    elif n["origin"] != "validator":
+        n["extra"] = {"rejected_id": ref}
     n.pop("origin")
     n.pop("method_source", None)
 
 
 def validate(engine, n):
-    n["disputes"] = challenges(n, engine.knowledge.cases(n), engine.blobs,
-                                 engine.cfg["limits"]["verify_seconds"], engine.knowledge.disputed)
+    try:
+        n["disputes"] = challenges(n, engine.knowledge.cases(n), engine.blobs,
+                                   engine.cfg["limits"]["verify_seconds"], engine.knowledge.disputed)
+    except InadequateMethod:
+        if not engine.validation_first or n["origin"] == "input":
+            raise
+        n["needs_revision"] = True
+        withdraw(engine, n, "The check did not reject a recorded negative.")
+        engine.remember(n, "method", n["gap"])
+        return
     payload = proof(n, n["candidate"], engine.blobs)
     code = Compiler().build(payload)
     ok, reason = Verifier().check(payload, code, engine.cfg["limits"]["verify_seconds"])
@@ -32,6 +51,8 @@ def validate(engine, n):
     a = dict(by=n["author"], passed=ok, reason=reason, sha256=digest(code), file=path,
              contract=n["contract"], candidate=n["candidate"],
              dependencies=sorted(k for k in n["dependencies"] if engine.nodes[k]["status"] == "solved"))
+    if n["origin"] == "validator":
+        a["design"] = fingerprint(n["designs"][-1])
     if "reuse" in n:
         a["source"] = n["reuse"]
     if a["dependencies"]:
@@ -43,9 +64,7 @@ def validate(engine, n):
     else:
         n["needs_revision"] = True
         if reason in ("Invalid: Evaluation budget exhausted", "Certificate verification timed out"):
-            if n["origin"] == "dependency":
-                n["method_failed"] = True
-            withdraw(engine, n)
+            withdraw(engine, n, "The check exceeded the interpreter budget.")
             detail = ("The input check stays pinned." if "contract" in n else
                       "Supply a cheaper equivalent check or request validation.")
             engine.remember(n, "method", "Check inconclusive. Candidate retained. " + detail)
@@ -89,9 +108,10 @@ def review(engine, n, reply):
                 item["outcome"] = evaluate(item["check"], n)["outcome"]
     else:
         n.update(status="investigating", needs_revision=True)
-        if "counterexample" in reply:
+        # An evidence error must not blacklist the correct answer with repaired support.
+        wrong = "counterexample" in reply and encode(reply["counterexample"]) != encode(n["candidate"]["answer"])
+        if wrong:
             engine.knowledge.record(n, reply["counterexample"], reason)
-        if n.get("origin") == "dependency":
-            n["method_failed"] = True
-        if reply.get("invalid_method") is True:
+            withdraw(engine, n, discrepancy(n, reply["counterexample"]))
+        elif reply.get("invalid_method") is True:
             withdraw(engine, n)

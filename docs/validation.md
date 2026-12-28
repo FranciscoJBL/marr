@@ -1,6 +1,6 @@
 # Finding a way to check a claim
 
-A validation method answers a question about evidence. How would a program distinguish a valid answer from a plausible failure? The investigator can supply that method directly or ask another problem to find one. A method problem can ask for its own validation. The same researcher and verifier protocol applies at each level.
+A validation method answers a question about evidence. How would a program distinguish a valid answer from a plausible failure? A fresh validator specifies the method before solution search or requests another problem to find it. A method problem can ask for its own validation. At each level, commit the calibration before designing the method it will assess.
 
 A calibration tests a proposed method on positive cases and relevant negatives. Exceptions are inconclusive. Passing examples alone cannot prove the method captures the original question. The independent verifier must judge scope, assumptions and false positives. Each accepted method survives as a finding even if the parent never finishes.
 
@@ -39,7 +39,7 @@ Declare a closed `answer_schema` at the top of a problem when the response forma
 
 Objects require exactly the listed fields at every depth. A one-item list repeats its item zero or more times. Longer lists describe fixed rows. The leaves are `int` and `str`. A top-level `bool` is available for claims. The standalone certificate checks the original type before converting a Boolean claim to 1 or 0. Use the mathematical rule for value ranges, nonempty routes, relationships between fields and the objective.
 
-Without a fixed schema a researcher can propose `contract.answer_schema` on a direct rule. Supply the schema on the target when asking a dependency for a method. Calibration tests the method itself. The benchmark applies declared schemas before scoring each arm. A format error fails the answer but cannot substitute for a semantic negative control. Existing questions without a schema retain their previous behavior. MARR never infers fields from free text or the first candidate.
+Without a fixed schema a validator can propose `contract.answer_schema` on a direct rule. Supply the schema on the target when asking a dependency for a method. Calibration tests the method itself. The benchmark applies declared schemas before scoring each arm. A format error fails the answer but cannot substitute for a semantic negative control. Existing questions without a schema retain their previous behavior. MARR never infers fields from free text or the first candidate.
 
 ## What may be reused
 
@@ -47,10 +47,10 @@ A successful result records `validation_scope` separately from the rule's origin
 
 | Scope | Evidence | Permitted use |
 | --- | --- | --- |
-| `witness` | The reviewed answer passed. An alternative was absent or rejected. | Replay or offer the same witness for a fresh check and review. |
+| `witness` | The reviewed answer passed. A new direct design supports that answer alone. | Replay or offer the same witness for a fresh check and review. |
 | `validator` | A distinct valid alternative also passed and a relevant negative failed. | Offer the rule on the same target. A new candidate still needs a check and review. |
 
-For direct decisions, the verifier explains why the second answer is valid. The engine substitutes that answer with identical evidence, assumptions, data and rule. It records a failed alternative as a limit on reuse. A malformed control or execution error returns to the author for correction. Reviewers should reject a method outright if the failed alternative undermines the original proof. The engine can test how a predicate behaves. The independent reviewer judges whether the alternative preserves the original criterion.
+For new agent designs, a control chosen after seeing a solution can challenge that witness but cannot establish independent calibration for reuse. Seek a calibrated method through a validation dependency. Pinned rules and the historical study interface retain their alternative-control protocol. When providing an alternative, the verifier explains why the second answer is valid. The engine substitutes that answer with identical evidence, assumptions, data and rule. It records a failed alternative as a limit on reuse. A malformed control or execution error returns to the author for correction. Reviewers should reject a method outright if the failed alternative undermines the original proof. The engine can test how a predicate behaves. The independent reviewer judges whether the alternative preserves the original criterion.
 
 For a calibration, promotion needs two distinct passing examples and a rejected example on the actual target data within its declared schema. Other examples can inform the review but cannot earn promotion. Earlier archives remain available as evidence. Archives without scope records cannot supply standalone validators. Passing these finite tests does not establish correctness on every possible input.
 

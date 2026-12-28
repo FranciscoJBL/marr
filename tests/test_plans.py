@@ -200,4 +200,4 @@ class FirstRun(unittest.TestCase):
                                    "--success", "No role dispatch", "--provider", provider],
                                   input=b"", cwd=ROOT, capture_output=True)
             self.assertEqual(proc.returncode, 6)
-            self.assertIn(b"--plan-percent", proc.stderr)
+            self.assertIn(b"--max-tokens", proc.stderr)

@@ -2,16 +2,17 @@
 
 ## Problems and decisions
 
-Input has nonempty `problem` and `success` strings, optional bounded `data`, an optional [answer schema](validation.md#answer-structure) named `answer_schema` and an optional pinned `contract`. Each role returns one JSON object. The [decision instructions](../marr/decisions.py) describe the current decision. When proposing a check, the researcher sees the kernel vocabulary immediately. Request extended syntax and representation limits with `{"read":"formats"}`. A supplied input contract stays pinned.
+Input has nonempty `problem` and `success` strings, optional bounded `data`, an optional [answer schema](validation.md#answer-structure) named `answer_schema` and an optional pinned `contract`. Each role returns one JSON object. The [decision instructions](../marr/decisions.py) describe the current decision. When proposing a check, the validator sees the kernel vocabulary immediately. Request extended syntax and representation limits with `{"read":"formats"}`. A supplied input contract stays pinned.
 
-### Researcher
+### Validator
 
-A complete direct decision for the divisibility question in the README follows.
+The first model or host decision on an unpinned question designs the test. A reviewed imported method can already fill this role. A validator sees the question, its own design prerequisites and any blind revision guidance. It cannot request the tree, parent solution or searcher's evidence. For the README question a one-sided test could be
 
 ```json
 {
-  "answer": false,
-  "evidence": {"factor": 2, "quotient": 9137},
+  "hypothesis": "The input is prime.",
+  "falsifier": "An integer strictly between 1 and n divides n.",
+  "scope": "A proper factor proves compositeness. Failure to find one leaves primality open.",
   "contract": {
     "kind": "claim",
     "format": "A negative verdict with a proper factor",
@@ -20,9 +21,19 @@ A complete direct decision for the divisibility question in the README follows.
 }
 ```
 
+A direct observation can replace `contract` with `"measure":"sum(data['counts'])"` for a question about a total. The expression may also return a bounded string, list or object. Boolean results use a `bool` goal schema. MARR records the design, evaluates the restricted data-only expression, checks the result and requests independent review without a researcher call. A decision combining design and answer is rejected. An inconclusive measurement returns for redesign. A method problem uses calibration instead.
+
+### Researcher
+
+Use the committed rule. A researcher can expose a gap with `{"invalid_method":"explain the gap"}` or give the evidence.
+
+```json
+{"answer":false,"evidence":{"factor":2,"quotient":9137}}
+```
+
 The answer and the witness have separate roles. The `claim` adapter gives the restricted predicate a dictionary containing `value`, `evidence` and `refs`. Boolean verdicts are represented as 1 and 0 in that dictionary. The report preserves the original JSON answer. A `python` predicate instead checks the raw bounded answer. A proposed one-sided method may establish a negative answer by exhibiting a factor. It cannot certify primality on failure.
 
-Evidence can be nonempty text, an object, a list, or a list of existing digest strings under `refs`. List assumptions separately under `assumptions`. A candidate can precede its method. A later `contract` alone checks the retained candidate. An `evidence` update alone keeps the answer, assumptions and refs unless explicitly replaced. A new `answer` requires its own evidence or references. Superseded witnesses remain available by digest. The researcher may also supply a `hypothesis`, a textual `test` and an executable prediction `check` over the original answer. A failing prediction never substitutes for a verified negative answer.
+Evidence can be nonempty text, an object, a list, or a list of existing digest strings under `refs`. List assumptions separately under `assumptions`. Only the legacy offline interface accepts the answer before the method. An `evidence` update alone keeps the answer, assumptions and refs unless explicitly replaced. A new `answer` requires its own evidence or references. Superseded witnesses remain available by digest. The researcher may also supply a `hypothesis`, a textual `test` and an executable prediction `check` over the original answer. A failing prediction never substitutes for a verified negative answer.
 
 ### Testing a strategy
 
@@ -39,13 +50,13 @@ When the next decision hinges on a prediction, return a separate decision before
 }
 ```
 
-The object-valued `test` is an ordinary problem with its own success criterion, inherited or explicit data and an optional pinned contract. Its identity, cycle checks, spending and review work like any other dependency. The child receives the question without the parent's proposed answer or predicate in its instructions. A measurement may itself require another test. Use ordinary `need` for prerequisites without a prediction.
+The object-valued `test` is an ordinary problem with its own success criterion, inherited or explicit data and its own validation design. Its identity, cycle checks, spending and review work like any other dependency. The child receives the question without the parent's proposed answer or predicate in its instructions. A measurement may itself require another test. Use ordinary `need` for prerequisites without a prediction.
 
 The engine applies `check` to the child's reviewed answer and data (boolean answers become 1 or 0). It records the subject ID, result and review binding before the next parent decision. A failed predicate refutes only the prediction. Errors, unsupported checks at evaluation time and missing reviewed answers are inconclusive. An invalid proposal goes back for repair before any child is created. The parent still needs its own evidence and independent review. The original text-valued `test` continues to describe a prediction about the final answer.
 
-For agent decisions, `stage` distinguishes choosing a direction from measuring an assigned question. A direct answer can finish in either stage. Dispatch each host decision in isolation. The engine controls transitions between replies. It cannot inspect a worker's private reasoning or enforce when a worker yields. If an unpinned certificate exhausts the interpreter or times out, the method is withdrawn and the witness retained. A cheaper equivalent method can be supplied or investigated. Input checks stay pinned.
+For agent decisions, `stage` distinguishes choosing a direction from measuring an assigned question. A direct answer can finish after a test is committed. Dispatch each host decision in isolation. The engine controls transitions between replies. It cannot inspect a worker's private reasoning or enforce when a worker yields. If an unpinned certificate exhausts the interpreter or times out, the method is withdrawn and the witness retained. A cheaper equivalent method can be supplied or investigated. Input checks stay pinned.
 
-A prediction may compare the result to a constant. An agent-authored certificate must do more. The runtime returns direct equality checks against literal labels (including combinations of those comparisons) for correction. The guard applies to new proposals, including contracts supplied for children. It leaves user-supplied checks and historical archives intact. This narrow diagnostic cannot detect every weak predicate. The independent verifier must still examine the method and its scope.
+A prediction may compare the result to a constant. An agent-authored certificate must do more. The runtime returns direct equality checks against literal labels (including combinations of those comparisons) for correction. The guard applies to new proposals, including proposed answers to method problems. It leaves user-supplied checks and historical archives intact. This narrow diagnostic cannot detect every weak predicate. The independent verifier must still examine the method and its scope.
 
 ### Prerequisites
 
@@ -58,7 +69,7 @@ A prediction may compare the result to a constant. An agent-authored certificate
 }
 ```
 
-A child inherits the supplied data unless the request sets `data`. It may have its own fixed contract. The parent receives summaries and can inspect a complete record by ID. For a validation problem use `{"need":[{"purpose":"validation","why":"The candidate needs a test of optimality."}]}`. A validation child receives the original target and, when available, the parent's `target_candidate`. It returns a method as its answer and a calibration as its contract. A reviewed method can check a retained candidate without another parent decision. It can in turn request validation of that calibration. See [validation](validation.md).
+A child inherits the supplied data unless the request sets `data`. A live parent cannot supply the child's test. The parent receives summaries and can inspect a complete record by ID. During design, for a validation problem use `{"need":[{"purpose":"validation","why":"Optimality needs a test."}]}`. A validation child receives the original target without a proposed solution. Its validator commits calibration cases before its researcher proposes a method. A reviewed method can check a retained candidate without another parent decision. It can in turn request validation of that calibration. See [validation](validation.md).
 
 If evidence excludes only the current approach, ask for the smallest remaining prerequisite with `need` as soon as it is clear. Give its constraint and the evidence in `why`. For example, if every route using a particular bridge exceeds the load limit, the remaining question might be whether another crossing can carry the load. A single failed route is insufficient to establish that condition. Resolve directly when possible.
 
@@ -82,11 +93,11 @@ An active dependency is awaited. A solved dependency returns its summary, with `
 
 ### Verifier
 
-A passing computation triggers a separate decision with the question, contract, candidate, evidence references, validation result, attachments and dependency summaries. Read more evidence as needed. Explain which relevant failure the method excludes. Challenge a check that merely restates the proposed answer, even if the answer happens to be correct. Return `{"accept":true,"reason":"..."}` or reject with a concrete objection. On rejection, `invalid_method: true` withdraws an unpinned rule and returns it to the researcher with the review reason. An acceptance cannot also flag a method as invalid or submit a counterexample. A `counterexample` must actually pass the challenged check to be retained as a false positive. Treat imported negatives as claims subject to inspection. To overrule disputed negatives, list all their IDs in order under `resolve` and explain the decision. The separate literature phase uses the [consensus protocol](observability.md#search-and-evidence).
+A passing computation triggers a separate decision with the question, contract, candidate, evidence references, validation result, attachments and dependency summaries. Read more evidence as needed. Explain which relevant failure the method excludes. Challenge a check that merely restates the proposed answer, even if the answer happens to be correct. Return `{"accept":true,"reason":"..."}` or reject with a concrete objection. On rejection, `invalid_method: true` withdraws an unpinned rule and requests a fresh blind design. An acceptance cannot also flag a method as invalid or submit a counterexample. A `counterexample` must actually pass the challenged check to be retained as a false positive. Treat imported negatives as claims subject to inspection. To overrule disputed negatives, list all their IDs in order under `resolve` and explain the decision. The separate literature phase uses the [consensus protocol](observability.md#search-and-evidence).
 
 When `require_control` is true, acceptance also requires `negative_control`. Recompute the result independently and change a relevant value in the answer. Preserve its type and object keys. MARR substitutes the changed answer into the same contract with the original evidence. Only an explicit failed clause counts. A timeout, an exception, an unchanged answer or another passing value requires correction. Explain why the change should fail. A check that admits a genuinely wrong answer should be rejected. The accepted control is bound to the review and checked again on replay. Earlier archives and local study interfaces remain readable.
 
-For a structured answer (list or object) when `require_control` is true, supply a distinct valid `positive_control` with `positive_reason`, or explain in `no_alternative` why no equivalent witness is available. A scalar answer may omit this pair. A positive control always requires a negative one. Preserve the top-level type and object keys, and keep the evidence unchanged. For example, permuting independent rows of an unordered decomposition preserves its sum. Adjusting a summand without compensating elsewhere can break it.
+For a structured answer (list or object) when `require_control` is true and there is no direct `design`, supply a distinct valid `positive_control` with `positive_reason`, or explain in `no_alternative` why no equivalent witness is available. A scalar answer may omit this pair. A positive control always requires a negative one. Preserve the top-level type and object keys, and keep the evidence unchanged. For example, permuting independent rows of an unordered decomposition preserves its sum. Adjusting a summand without compensating elsewhere can break it.
 
 ```json
 {
@@ -98,7 +109,7 @@ For a structured answer (list or object) when `require_control` is true, supply 
 }
 ```
 
-The engine assigns [validation scope](validation.md#what-may-be-reused). In the audit receipt, `positive_control` is true, false or null according to whether the alternative passed, failed or was absent. The archive records the actual alternative, its justification and the observed result. Replay checks the binding and reruns the controls. A review of a method problem uses its calibration cases instead of submitting additional controls.
+A new direct design supports the reviewed witness even if optional alternative controls pass. To qualify a new method for reuse, precommit its calibration in a validation subproblem. The engine assigns [validation scope](validation.md#what-may-be-reused). In the audit receipt, `positive_control` is true, false or null according to whether the alternative passed, failed or was absent. The archive records the actual alternative, its justification and the observed result. Replay checks the binding and reruns the controls. A review of a method problem uses its calibration cases instead of submitting additional controls.
 
 ### Correction and retrieval
 
@@ -117,7 +128,7 @@ Use `marr handoff problem.json --out RUN --brief --quiet` for a trusted host tha
 
 1. Watch `RUN/.marr/handoff/pending.json` for a new request ID and role. Dispatch a fresh worker with only that ID's `request.json`, instructions for returning a decision and the resources permitted for that task. Never forward the host conversation.
 2. The worker reads `RUN/.marr/handoff/ID/request.json` and atomically renames a completed file to `response.json` beside it. Return `{"request":"ID","worker":"unique-worker-ID","reply":{...}}`. The inner object follows the normal decision protocol. Keep the mailbox private.
-3. Repeat for each new request until the process exits. A stale ID, a repeated worker label within a round or a timeout (default 600 seconds per decision, adjustable with `--wait-seconds`) pauses work. There is no provider fallback. Host labels cannot prove isolation. Authorization, worker lifecycle and metering belong to the host. Unknown costs and tokens remain null.
+3. Repeat for each new request until the process exits. A stale ID, a repeated worker label within a round or an explicitly configured transport timeout (`--wait-seconds`) pauses work. There is no provider fallback. Host labels cannot prove isolation. Authorization, worker lifecycle and metering belong to the host. Unknown costs and tokens remain null.
 
 Use `marr audit RUN` to recheck the saved record and see the stop reason, pending stage, roles, provider calls, remaining allowance and any reviewed blocker. Large answers and assumption lists are available by reference. Use `marr replay problem.json RUN` to also compare a successful result to an external copy of its question. Keep private traces local.
 
@@ -133,21 +144,21 @@ The Python API accepts a trusted offline object declaring `offline = True` and i
 
 | Field | v1 behavior |
 | --- | --- |
-| `models`, `roles` | Allowlisted model IDs and optional researcher/verifier assignments. Both default to the first ID. |
+| `models`, `roles` | Allowlisted model IDs and optional `validator`, `researcher` and `verifier` assignments. Validator defaults to the researcher model in a separate context. |
 | `distinct_reviewer_model` | Require distinct model IDs for author and verifier. |
 | `limits.max_tokens` | Required for model work, shared across the round. Zero blocks model calls. |
 | `limits.evidence_bytes` | Shared working window for supporting material per decision, 1–512000 source bytes. Default 16384. JSON uses MARR's canonical encoding and files use raw bytes. |
-| `limits.max_agents` | Maximum identities including a reserved verifier. Default 6. Fewer than two pauses the run. |
+| `limits.max_agents` | Only for legacy offline programs. Model decisions have no worker-count budget. |
 | `limits.max_parallel` | Maximum concurrent decisions. Default 3 for chat and offline work, 1 for subscription runs. |
-| `limits.max_output_tokens` | Default 1024. An admission estimate on subscription clients. |
-| `limits.request_seconds`, `limits.verify_seconds` | Default 90 and 5 seconds. |
-| `plan_budget` | Supply `{"percent":N}` or explicit `{"tokens_only":true}` for subscriptions. |
+| `limits.max_output_tokens` | Optional provider setting. The default reservation follows the token budget. The last reply can shrink to fit. |
+| `limits.request_seconds`, `limits.verify_seconds` | Optional transport timeout and 5-second isolated proof timeout. |
+| `plan_budget` | Defaults to tokens only. An explicit `{"percent":N}` adds an account restriction. |
 
-Remove `max_depth`, `max_meta_depth`, `max_subdivisions`, `max_hypotheses`, `max_retries`, `max_repairs` and `max_subagents` from old configurations. Use `researcher` and `verifier` for role assignments. The old `--mode` and trial limit flags are retired. The chat endpoint must accept non-streaming messages and `max_completion_tokens` and return `choices[0].message.content` and `usage`. Supply a private `key_env` for credentials and optional `prices` per million tokens by model.
+Remove `max_depth`, `max_meta_depth`, `max_subdivisions`, `max_hypotheses`, `max_retries`, `max_repairs` and `max_subagents` from old configurations. The old `--mode` and trial limit flags are retired. The chat endpoint must accept non-streaming messages and `max_completion_tokens` and return `choices[0].message.content` and `usage`. Supply a private `key_env` for credentials and optional `prices` per million tokens by model.
 
 ## Migrating local studies
 
-All new runs use the same two roles. Combine proposal, planning and construction in `researcher.py`. Move independent checks and challenges into `verifier.py`. Each program receives its current decision context. A partial pair or identical program files will fail before execution.
+Trusted offline studies retain two programs. Combine proposal, planning and construction in `researcher.py`. Move independent checks and challenges into `verifier.py`. Each program receives its current decision context. A partial pair or identical program files will fail before execution.
 
 The original census, clock and Metro studies predate this interface. A small input adapter recognizes their exact input and program fingerprints. It passes the published data to the original builder and the candidate answer and data to the original reviewer. The current engine still compiles and validates the result and writes format 5. Changes to a question or program require the current two-file protocol.
 

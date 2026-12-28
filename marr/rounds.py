@@ -68,8 +68,12 @@ class Round:
             await asyncio.to_thread(client.admit, model)
             if client.budget.limit is not None:
                 ctx["plan_points"] = round(client.budget.limit - client.budget.spent(), 8)
+
         def fits():
-            return not self.remote or sum(ledger.envelope(client.prepare(role, model, ctx))) <= ledger.available()
+            if not self.remote:
+                return True
+            prompt, output = ledger.envelope(client.prepare(role, model, ctx))
+            return prompt + (output if ledger.reserved else 1) <= ledger.available()
 
         # Held reservations are temporary. Retry the full delivery after settlement
         # instead of pausing a funded round or losing a page to a temporary shortage.
@@ -86,6 +90,7 @@ class Round:
             ctx.update(deepcopy(original), remaining_tokens=ledger.available())
         if self.remote:
             body = client.prepare(role, model, ctx)
+            ledger.fit_output(body)
             reservation = ledger.reserve(body)
             ticket.update(instruction_chars=len(body["messages"][0]["content"]),
                           context_chars=len(body["messages"][1]["content"]))

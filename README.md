@@ -1,8 +1,8 @@
 # MARR · Multi-Agent Recursive Research
 
-**A problem is the unit of research.** Give MARR a question, what would count as an answer and a budget. A researcher can solve it directly. If the researcher cannot establish a necessary fact or find a way to check the answer, that gap can become a problem of its own.
+**A problem is the unit of research.** Give MARR a question, a success criterion, data and a token budget. A fresh validator commits a discriminating test before any search for an answer.
 
-MARR 1.0 uses two roles. The researcher owns the problem and its dependencies. An executable check runs before an independent verifier decides whether the evidence answers the question. A negative answer has the same standing as a positive one. Answer directly when ready. When a decision depends on an uncertain prediction, [test it on a smaller problem](docs/protocol.md#testing-a-strategy) before choosing the next step.
+The test may decide the question directly. Otherwise a researcher seeks evidence against the same criterion. A missing test or fact can become another problem with the same cycle. An independent verifier challenges passing evidence. Either polarity counts. A failed search leaves the question open. See [choosing a test](docs/architecture.md#choosing-a-test).
 
 **Python 3.11+ · MIT · Standard-library core**
 
@@ -39,35 +39,35 @@ Run `marr run` interactively or provide JSON.
 }
 ```
 
-The researcher can return `false`, the factor 2, the product 2 × 9137 and a check for a proper divisor in one decision. A separate verifier examines the passing result. No intermediate problem is necessary.
+A validator can specify how to check a proper divisor. A researcher can then return `false` with the factor 2 and quotient 9137. A separate verifier examines the evidence. No intermediate problem is necessary.
 
 Before sending data to a provider, review the [account setup](docs/subscriptions.md). This command deliberately pauses with zero spending authority and exit code 5. Use a fresh directory each time.
 
 ```sh
 marr run --goal "Is 18274 prime?" --success "Give a proof either way" \
-  --provider codex --max-tokens 0 --plan-percent 0 --out runs/first
+  --provider codex --max-tokens 0 --out runs/first
 marr audit runs/first
 marr findings runs/first
 ```
 
-The receipt separates model calls, host decisions and offline work. It reports available tokens, the stop reason and verification status. A model researcher needs a second judgment to abandon the main question. A feasible next step continues under the same allowance. To approve a solution, the verifier must also supply a plausible wrong answer that fails the same check. For structured answers the verifier also tests an alternative representation or explains why none is available.
+The receipt separates model calls, host decisions and offline work. It reports available tokens, the stop reason and verification status. A model researcher needs a second judgment to abandon the main question. A feasible next step continues under the same allowance. To approve a solution, the verifier must also supply a plausible wrong answer that fails the same check. To develop a reusable method, the validator can request a separate calibration problem.
 
-Use [`answer_schema`](docs/validation.md#answer-structure) to enforce exact fields and types independently of the proof. A `witness` supports the reviewed answer. A `validator` has also passed a distinct positive control and rejected a negative one on that target. Only the latter can be exported as a method. See [scope and reuse](docs/validation.md#what-may-be-reused).
+Use [`answer_schema`](docs/validation.md#answer-structure) to enforce exact fields and types independently of the proof. A `witness` supports the reviewed answer. For new agent designs, reusable `validator` scope requires an independently reviewed method problem with prior calibration on the target. Only the latter can be exported as a method. See [scope and reuse](docs/validation.md#what-may-be-reused).
 
 To resume, inspect the previous record and explicitly authorize a new allowance. The following shell variables stand for ceilings you have approved.
 
 ```sh
 marr run --resume runs/first --out runs/second --provider codex \
-  --max-tokens "$TOKENS" --plan-percent "$POINTS"
+  --max-tokens "$TOKENS"
 ```
 
-Use `--provider claude` for Claude Code. If quota readings are unavailable, only an explicit `--tokens-only` permits working without percentage tracking. A CLI call can exceed the remaining allowance. MARR retains the reply and blocks further spending. Use provider controls for hard billing limits.
+Use `--provider claude` for Claude Code. Tokens are the sole default budget. Supply `--plan-percent` only for a separate account restriction. A CLI call can exceed the remaining allowance. MARR retains the reply and blocks further spending. Use provider controls for hard billing limits.
 
 For a chat endpoint, adapt [config/chat.json](config/chat.json) privately and use `marr run problem.json --config provider.json`. For trusted local programs use `marr study DIRECTORY` with [two separate implementations](docs/protocol.md#local-programs). Inspect all code and dependencies before execution.
 
 ## Read a result
 
-Researchers see the restricted predicate syntax when proposing a method. A failed check can be repaired without regenerating the candidate. MARR delivers relevant evidence within the available budget and keeps larger material readable by reference. See [evidence delivery](docs/protocol.md#correction-and-retrieval) and [what a certificate proves](docs/validation.md#choosing-the-scope-of-a-check).
+The live monitor shows the committed hypothesis, falsifier and scope. A failed check can be repaired without regenerating the candidate. MARR delivers relevant evidence within the available budget and keeps larger material readable by reference. See [evidence delivery](docs/protocol.md#correction-and-retrieval) and [what a certificate proves](docs/validation.md#choosing-the-scope-of-a-check).
 
 Use `marr watch runs/first` before or during a run for a private live view. Open a card to inspect evidence, decisions, hypotheses and messages. Shared problems have multiple incoming links. Each problem has one report and its own attachments.
 

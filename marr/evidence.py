@@ -56,8 +56,8 @@ class Discovery:
                 "Invalid web settings")
         self.provider = settings.get("provider", "off")
         require(self.provider in ("off", "crossref", "brave"), "Unknown search provider")
-        self.limit = settings.get("max_searches", 4)
-        require(type(self.limit) is int and 0 <= self.limit <= 50, "Invalid search budget")
+        self.limit = settings.get("max_searches")
+        require(self.limit is None or (type(self.limit) is int and self.limit >= 0), "Invalid search budget")
         registry = settings.get("trusted", {})
         require(type(registry) is dict and all(type(k) is str and k.strip() and type(v) is str
                                               and v.strip() for k, v in registry.items()),
@@ -69,8 +69,14 @@ class Discovery:
             self.key = os.getenv(settings.get("key_env", "BRAVE_SEARCH_API_KEY"))
             require(self.key, "Missing Brave Search API key")
 
+    def context(self, node):
+        ctx = {"results": node.get("searches", [])}
+        if self.limit is not None:
+            ctx["remaining"] = self.limit - self.used
+        return ctx
+
     def reserve(self, query):
-        require(self.provider != "off" and self.used < self.limit, "Search allowance exhausted")
+        require(self.provider != "off" and (self.limit is None or self.used < self.limit), "Search allowance exhausted")
         require(type(query) is str and 0 < len(query.strip()) <= 300, "Invalid search query")
         self.used += 1
         return self.offset + self.used

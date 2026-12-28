@@ -55,7 +55,8 @@ class Chat:
         self.key = os.getenv(key_env) if key_env else None
         require(not key_env or self.key, "Provider key environment variable is missing")
         self.timeout = cfg["limits"]["request_seconds"]
-        self.output = cfg["limits"]["max_output_tokens"]
+        limits = cfg["limits"]
+        self.output = limits["max_output_tokens"] or max(1, limits["max_tokens"] // limits["max_parallel"])
 
     def prepare(self, role, model, ctx):
         instruction = guidance(role, ctx)

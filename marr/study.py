@@ -5,10 +5,11 @@ from pathlib import Path
 import subprocess
 import sys
 
-from .config import ROLES
 from .kernel import encode, require
 from .proof import digest
 
+
+ROLES = ("researcher", "verifier")
 
 # Only these published problem + program pairs use the original stdin schema.
 # Each canonical input digest maps to (builder/reviewer digest, archived hypothesis digest).

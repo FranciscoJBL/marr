@@ -178,12 +178,14 @@ const definitions={known:['Known','check'],verified:['Verified','star'],running:
 Object.assign(definitions,{untested:['Untested','clock'],test_passed:['Test passed','check'],test_failed:['Test failed','x'],inconclusive:['Inconclusive','clock']})
 Object.assign(definitions,{solved:['Solved','star'],investigating:['Investigating','dot'],verifying:['Verifying','clock'],dead_end:['Dead end','x'],paused:['Paused','clock'],literature:['Source review','clock']})
 paths.researcher=paths.builder
+paths.validator=paths.check
 paths.verifier=paths.reviewer
 paths.certificate=paths.check
 const badge=s=>'<span class="state '+s+'">'+icon(definitions[s][1])+'<em style="font-style:normal">'+definitions[s][0]+'</em></span>'
 $('legend').innerHTML=['known','solved','investigating','paused','dead_end'].map(s=>badge(s)).join('')
 const colors={web:['#0f6994','#def1fa'],orchestrator:['#37677e','#e7f1f6'],hypothesizer:['#9a5815','#fff0d3'],director:['#5e50bd','#eeeafe'],planner:['#1f6ad3','#e4efff'],builder:['#06766f','#ddf5ef'],adversary:['#b54756','#fce8ec'],reviewer:['#7c49ae','#f0e7fc']}
 colors.researcher=colors.builder
+colors.validator=colors.director
 colors.verifier=colors.reviewer
 const role=s=>s.split('-')[0]
 function actor(name,full=false){
@@ -447,7 +449,7 @@ function inspect(){
      property('Prediction on this witness',n.claims?.hypothesis?.replaceAll('_',' '))+property('Prediction check',n.check)+
      property('Unverified assumptions',n.claims?.assumptions?.length?n.claims.assumptions:null)+
      property('Proposed alternatives',n.alternatives||n.alternative)+property('Selected strategies',n.strategies||n.strategy)+
-     property('Validation method',n.validation)+property('Method considered',n.reuse_method)+
+     property('Retrieval criterion',n.retrieval_design)+property('Validation design',n.design)+property('Validation method',n.validation)+property('Method considered',n.reuse_method)+
      property('Method source',n.method_source)+property('API usage by call',n.api)+
      property('Subscription calls · tokens and observed percentage points',n.subscription)+
      property('Delegation budget',n.budget)+property('Regression',n.regression)+property('Rechecked certificate',n.reuse)+

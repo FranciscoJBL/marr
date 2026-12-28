@@ -29,6 +29,14 @@ class Ledger:
     def available(self):
         return self.limit - self.spent - self.reserved
 
+    def fit_output(self, body):
+        """Use a smaller final completion when the full reservation would strand tokens."""
+        prompt, output = self.envelope(body)
+        room = self.available() - prompt
+        if room <= 0:
+            raise Exhausted("Token budget cannot cover the prompt and a reply")
+        body["max_completion_tokens"] = min(output, room)
+
     def reserve(self, body):
         prompt, output = self.envelope(body)
         amount = prompt + output

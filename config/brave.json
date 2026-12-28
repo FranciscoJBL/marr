@@ -1,6 +1,5 @@
 {
   "provider": "brave",
-  "max_searches": 4,
   "key_env": "BRAVE_SEARCH_API_KEY",
   "trusted": {
     "www.ipcc.ch": "ipcc",

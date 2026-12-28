@@ -59,7 +59,7 @@ def assess_controls(node, attempt, decision, blobs, timeout, required):
     if "no_alternative" in decision:
         require(not supplied, "Choose a positive_control or explain no_alternative")
         result["no_alternative"] = text(decision["no_alternative"], "no_alternative")
-    elif required and type(attempt["candidate"]["answer"]) in (dict, list):
+    elif required and "design" not in attempt and type(attempt["candidate"]["answer"]) in (dict, list):
         require(supplied, "Provide a positive_control or explain no_alternative")
     if supplied:
         alt = decision["positive_control"]
@@ -75,7 +75,9 @@ def assess_controls(node, attempt, decision, blobs, timeout, required):
         require(passed or detail.startswith("Failed clause:"),
                 "Inconclusive positive_control. Check its schema and execution or omit the pair")
         result.update(positive_control=alt, positive_reason=reason, positive_passed=passed)
-        if passed:
+        # Controls chosen after seeing the answer challenge this witness. To offer a
+        # new design as a reusable validator, calibrate it in a method problem first.
+        if passed and "design" not in attempt:
             result["validation_scope"] = "validator"
     return result
 
