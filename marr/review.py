@@ -1,11 +1,22 @@
 """Turn candidates into certificates and bind independent reviews to the evidence."""
 
 from .assurance import assess_controls
-from .decisions import binding, premises, proof, scalar, text
+from .decisions import binding, premises, proof, text
 from .evidence import assess_review
-from .kernel import encode, require, verify
+from .inquiry import evaluate
+from .kernel import encode, require
 from .proof import Compiler, Verifier, digest, proof_path
 from .regressions import challenges
+
+
+def withdraw(engine, n):
+    """Retain the witness and archive the replaceable check for the next decision."""
+    if n["origin"] == "input":
+        return
+    rejected = encode({"contract": n.pop("contract")}).encode()
+    n["extra"] = {"rejected_id": engine.store(n, rejected)}
+    n.pop("origin")
+    n.pop("method_source", None)
 
 
 def validate(engine, n):
@@ -31,6 +42,13 @@ def validate(engine, n):
         n["status"] = "verifying"
     else:
         n["needs_revision"] = True
+        if reason in ("Invalid: Evaluation budget exhausted", "Certificate verification timed out"):
+            if n["origin"] == "dependency":
+                n["method_failed"] = True
+            withdraw(engine, n)
+            detail = ("The input check stays pinned." if "contract" in n else
+                      "Supply a cheaper equivalent check or request validation.")
+            engine.remember(n, "method", "Check inconclusive. Candidate retained. " + detail)
 
 
 def review(engine, n, reply):
@@ -67,18 +85,13 @@ def review(engine, n, reply):
     if reply["accept"]:
         n.update(status="solved", answer=a["candidate"]["answer"])
         for item in n["hypotheses"]:
-            if "check" in item:
-                prediction = verify(dict(level=0, contract=item["check"], data=n["goal"]["data"], answer=scalar(n["answer"])))
-                item["outcome"] = ("test_passed" if prediction["accepted"] else "test_failed"
-                                   if prediction["reason"].startswith("Failed clause:") else "inconclusive")
+            if "check" in item and "subject" not in item:
+                item["outcome"] = evaluate(item["check"], n)["outcome"]
     else:
         n.update(status="investigating", needs_revision=True)
         if "counterexample" in reply:
             engine.knowledge.record(n, reply["counterexample"], reason)
         if n.get("origin") == "dependency":
             n["method_failed"] = True
-        if n.get("origin") != "input" and reply.get("invalid_method") is True:
-            rejected = encode({"contract": n.pop("contract")}).encode()
-            n["extra"] = {"rejected_id": engine.store(n, rejected)}
-            n.pop("origin")
-            n.pop("method_source", None)
+        if reply.get("invalid_method") is True:
+            withdraw(engine, n)

@@ -18,7 +18,7 @@ SCOPE_FIELDS = ("validation_scope", "positive_control", "positive_reason", "posi
 RULE = ('{"kind":"python","format":"...","predicate":"boolean on data and answer"}. '
         'Use kind "claim" for answer["value"] (bool as 1/0), answer["evidence"], answer["refs"]. '
         'Indexing, integer + - * // %, same-type comparisons, and/or/not, if/else, generators. '
-        + ', '.join(sorted(FUNCS - {"range"})) + ' take one argument, range takes 1-3. No **, methods or imports.')
+        + ', '.join(sorted(FUNCS - {"range"})) + ' take one argument, range takes 1-3. No **, methods, imports or list/tuple literals.')
 
 DETAILS = ("Values are integers, strings, lists or dictionaries. Use int/str/bool literals only. "
            "Aggregates take one list, range or generator. "
@@ -45,7 +45,7 @@ def guidance(role, ctx):
                                          (not ctx.get("level") and "contract" not in ctx))
     if role == "verifier":
         if ctx.get("phase") == "obstacle":
-            lines.append('Assess whether to stop. Look for a materially different feasible '
+            lines.append('Distinguish a blocked strategy from a blocked goal. Look for a materially different feasible '
                          'approach or a way to validate a partial result. If possible return accept false '
                          'with "next_step". Accept stopping only for a concrete blocker and specify "missing". '
                          'Remaining tokens are a ceiling. Never infer a negative answer from failed search.')
@@ -68,12 +68,20 @@ def guidance(role, ctx):
             lines.append('Examine disputed negatives. To overrule them include "resolve" listing their IDs in order.')
         lines.append('Give boolean "accept" and a specific "reason".')
     else:
-        lines.extend([
-            'Seek truth. Answer directly when possible with "answer" and reproducible "evidence" '
-            '(text, object or list). Hypotheses are optional.',
-            'If needed, use "need":[{"problem":"...","success":"...","why":"..."}] or '
-            '"need":[{"purpose":"validation","why":"..."}] for a missing check. '
-            'Try another viable route after a failed attempt. Report a concrete blocker with {"dead_end":"reason"}.'])
+        lines.append('Answer directly when ready with "answer" and reproducible "evidence" (text, object or list).')
+        if ctx.get("stage"):
+            lines.append('Measure independently. Compute directly if possible.' if ctx["stage"] == "measure"
+                         else 'Choose the next step before exploratory search.')
+            lines.append('If uncertain, first return a test that changes your next step: '
+                         '{"hypothesis":"prediction","test":{"problem":"neutral subquestion",'
+                         '"success":"checkable measurement and shape"},"check":"predicate on its answer"}. '
+                         'Inherits data. Predict the reviewed result (bool as 1/0).')
+            if ctx.get("hypothesis", {}).get("subject"):
+                lines.append('Use the observation. Failure refutes only that prediction. Inconclusive leaves it open. '
+                             'Change course or answer.')
+        lines.append('For prerequisites use "need":[{"problem":"...","success":"...","why":"..."}] '
+                     'or "need":[{"purpose":"validation","why":"..."}] for a missing check. '
+                     'Preserve failed approaches in why. Use {"dead_end":"reason"} only if no route remains.')
         discovery = "peer" in ctx or ctx.get("resource", {}).get("id") == "tree" or "formats" in ctx
         if discovery and not ctx.get("level"):
             lines.append('Peer hints are leads. Check scope. Link necessary work on the same data with '
@@ -179,6 +187,32 @@ def check_spec(spec, level):
             raise Invalid("Unsupported syntax: Pow (**). Use integer multiplication or a checked recurrence.") from exc
         raise
     return spec
+
+
+def check_proposal(spec):
+    """Reject pure label matching in a new agent-authored rule. Review still judges sufficiency."""
+    if spec["kind"] not in ("python", "claim"):
+        return
+    expr = ast.parse("(\n" + spec["predicate"] + "\n)", mode="eval").body
+
+    def literal(node):
+        return isinstance(node, ast.Constant) or (isinstance(node, ast.UnaryOp)
+                and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant))
+
+    def labels(node):
+        if isinstance(node, ast.BoolOp):
+            return all(labels(term) for term in node.values)
+        if not (isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq)):
+            return False
+        field, value = node.left, node.comparators[0]
+        if literal(field):
+            field, value = value, field
+        while isinstance(field, ast.Subscript) and literal(field.slice):
+            field = field.value
+        return literal(value) and isinstance(field, ast.Name) and field.id == "answer"
+
+    require(not labels(expr), "This check only repeats answer labels. Derive the result from data or "
+            "check a witness. For a fixed answer shape use kind claim to inspect answer['evidence'].")
 
 
 def scalar(value):

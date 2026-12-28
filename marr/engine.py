@@ -5,14 +5,14 @@ import copy
 from pathlib import Path
 import time
 
-from . import archive, graph
+from . import archive, graph, inquiry
 from .artifacts import Attachments
 from .assurance import challenge
 from .chat import BadResponse
 from .checkpoints import Snapshots
 from .config import Exhausted, config, goal
 from .coordination import Knowledge, fingerprint, obligation
-from .decisions import check_spec, parse_candidate, text
+from .decisions import check_proposal, check_spec, parse_candidate, text
 from .delivery import page
 from .evidence import Discovery
 from .kernel import Invalid, encode, require
@@ -94,8 +94,8 @@ class Research:
     def add(self, spec, parent=None):
         return graph.add(self, spec, parent)
 
-    def attach(self, parent, requests):
-        return graph.attach(self, parent, requests)
+    def attach(self, parent, requests, *, obstacle=None):
+        return graph.attach(self, parent, requests, obstacle=obstacle)
 
     def resource(self, key, offset, length=None):
         require(type(key) is str and type(offset) is int and offset >= 0, "Expected ID and integer byte offset")
@@ -144,6 +144,8 @@ class Research:
                 ctx.update(phase="validation", validation=n["attempts"][-1]["reason"],
                            artifacts=n["artifacts"], references=n["references"])
         else:
+            if self.agentic:
+                ctx["stage"] = "measure" if n["parents"] else "choose"
             ctx.update(references=n["references"], recent=n["history"][-3:])
             if n["parents"]:
                 ctx["requests"] = [{"parent": k, "why": self.nodes[k]["dependencies"][n["id"]]["why"]}
@@ -178,6 +180,8 @@ class Research:
         if n["level"]:
             try:
                 check_spec(c["answer"], n["level"] - 1)
+                if self.agentic and n["level"] == 1:
+                    check_proposal(c["answer"])
                 require("answer_schema" not in c["answer"], "Set answer_schema on the target, not a calibration answer")
             except (ValueError, SyntaxError) as exc:
                 raise Invalid(f"This dependency requires an executable contract in answer. {exc}") from exc
@@ -195,7 +199,10 @@ class Research:
             return
         if "answer_schema" in n["goal"] and type(rule) is dict and "answer_schema" in rule:
             require(rule["answer_schema"] == n["goal"]["answer_schema"], "Cannot replace the problem answer_schema")
-        n.update(contract=check_spec(rule, n["level"]), origin=origin)
+        check_spec(rule, n["level"])
+        if self.agentic and not n["level"] and origin == "proposed":
+            check_proposal(rule)
+        n.update(contract=rule, origin=origin)
         if origin != "dependency":
             n.pop("method_source", None)
 
@@ -203,6 +210,7 @@ class Research:
         """Continue locally before requesting any more work."""
         if n["status"] != "investigating" or n.get("extra"):
             return
+        inquiry.observe(self, n)
         if "contract" not in n:
             for key in n["dependencies"]:
                 child = self.nodes[key]
@@ -236,6 +244,10 @@ class Research:
     async def process(self, n, role, reply, call, ctx):
         require(type(reply) is dict and len(encode(reply)) <= 512000,
                 "Return one JSON object up to 512000 encoded bytes. Use references for large evidence.")
+        if type(reply.get("test")) is dict:
+            require(role == "researcher", "Only a researcher can propose a test")
+            inquiry.propose(self, n, reply)
+            return
         if "read" in reply:
             require(set(reply) <= {"read", "offset", "length", "note"}, "Request a resource by itself")
             key = reply["read"]
@@ -284,12 +296,15 @@ class Research:
             if "test" in reply:
                 proposal["test"] = text(reply["test"], "test")
             if "check" in reply:
-                proposal["check"] = check_spec(dict(kind="python", format="Prediction", predicate=reply["check"]), 0)
+                proposal["check"] = inquiry.prediction(reply["check"])
             proposal["timing"] = "exploratory" if "answer" in reply or "candidate" in n else "prior"
             if not n["hypotheses"] or n["hypotheses"][-1] != proposal:
                 n["hypotheses"].append(proposal)
+        reason = None
         if "dead_end" in reply or reply.get("status") == "dead_end":
             reason = text(reply.get("dead_end", reply.get("reason")), "dead_end")
+        # An explicit dependency scopes the dead end to the approach, even below the root.
+        if reason and "need" not in reply:
             if self.agentic and n["id"] == "R":
                 n.update(status="assessing", obstacle=reason)
                 self.remember(n, "obstacle", reason)
@@ -309,7 +324,7 @@ class Research:
             except (Invalid, SyntaxError, RecursionError) as exc:
                 raise RejectedContract(str(exc)) from exc
         if "need" in reply:
-            self.attach(n, reply["need"])
+            self.attach(n, reply["need"], obstacle=reason)
             if any(e.get("purpose") != "validation" for e in reply["need"]):
                 n["needs_revision"] = True
             elif "contract" not in n:
@@ -328,6 +343,7 @@ class Research:
         hints = {
             "String too long": "Witness strings allow 16384 characters each. Use a compact witness and refs for files.",
             "Certificate too large": "The certificate payload allows 512000 encoded bytes. Reduce the witness.",
+            "Unsupported syntax: List": "No list literals in predicates. Iterate over data, answer or range instead.",
             "Contract too large": "Contracts allow 160000 encoded bytes.",
             "Missing or oversized predicate": "Supply a predicate between 1 and 8192 characters.",
         }

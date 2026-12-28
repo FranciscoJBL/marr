@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from .artifacts import relative
+from . import inquiry
 from .handoff import Handoff
 from .assurance import assess_controls, check_stop, control
 from .config import Limits, goal
@@ -68,6 +69,9 @@ def mini(node):
         for item in node["hypotheses"]:
             lines.append("- " + inline(item["hypothesis"]) + " · " + inline(item.get("test", ""))
                          + " · " + item["timing"] + " · " + item.get("outcome", "untested"))
+            if "subject" in item:
+                lines.append(f'  - [{item["subject"]}]({base}{folder(item["subject"])}/REPORT.md) · '
+                             + inline(item["check"]["predicate"]) + " · " + inline(item.get("reason", "Pending")))
     if node.get("literature"):
         record = node["literature"]
         lines += ["", "## Literature", "", inline(record["claim"]), "", inline(record["reason"])]
@@ -290,6 +294,7 @@ def inspect(result, path):
             require(n["attempts"] and "review" not in a and a["passed"] and n["contract"] == a["contract"]
                     and encode(n["candidate"]) == encode(a["candidate"]), "Unverified pending review")
     for key in nodes:
+        inquiry.inspect(nodes[key], nodes)
         require(set(nodes[key]["parents"]) == set(incoming[key]), "Invalid parent references")
     pending = ["R"]
     reached = set()

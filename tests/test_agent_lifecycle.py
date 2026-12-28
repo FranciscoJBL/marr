@@ -77,6 +77,136 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "Changed question"):
             audit(self.out, dict(QUESTION, problem="Different question"))
 
+    def test_reviewed_experiment_changes_direction_before_the_parent_answers(self):
+        proposal = dict(hypothesis="The prefix exceeds ten.", check="answer > 10",
+                        test=dict(problem="Sum the prefix.", success="Return the integer sum.", data={"xs": [3, 5]}))
+        smaller = dict(hypothesis="The first term is positive.", check="answer > 0",
+                       test=dict(problem="Read the first term.", success="Return an integer.", data={"xs": [3]}))
+
+        def finish(ctx):
+            item = ctx["hypothesis"]
+            self.assertEqual((item["outcome"], item["subject"]), ("test_failed", "P1"))
+            prefix = ctx["dependencies"][0]["answer"]
+            self.assertEqual(prefix, 8)
+            return dict(compute(ctx), answer=prefix + ctx["goal"]["data"]["xs"][-1])
+
+        result = self.fixture([proposal, smaller, compute, check, compute, check, finish, check])
+        self.assertEqual([d["id"] for d in self.inputs], ["R", "P1", "P2", "P2", "P1", "P1", "R", "R"])
+        self.assertEqual([d["stage"] for d in self.inputs if "stage" in d],
+                         ["choose", "measure", "measure", "measure", "choose"])
+        self.assertNotIn("hypothesis", self.inputs[1])
+        self.assertEqual(self.inputs[4]["hypothesis"]["outcome"], "test_passed")
+        self.assertEqual(result["root"]["hypotheses"][0]["outcome"], "test_failed")
+        self.assertEqual(len(result["findings"]["witnesses"]), 3)
+        self.assertEqual(audit(self.out)["answer"], 16)
+
+        # Even a rehashed report and regenerated human-facing files must replay the observation.
+        from marr import archive
+        from marr.coordination import fingerprint
+        blobs, _ = archive.inspect(result, self.out)
+        result["root"]["hypotheses"][0]["outcome"] = "test_passed"
+        result["digest"] = fingerprint({k: v for k, v in result.items() if k != "digest"})
+        archive.write(result, self.out, blobs)
+        with self.assertRaisesRegex(Invalid, "Changed hypothesis observation"):
+            audit(self.out)
+
+    def test_inconclusive_test_is_not_a_refutation_or_premise(self):
+        proposal = dict(hypothesis="External adjustment needed.", check="answer > 0",
+                        test=dict(problem="Measure external adjustment.", success="Exact adjustment."))
+        r = self.fixture([proposal, BLOCK, compute, check])
+        self.assertEqual(self.inputs[2]["hypothesis"]["outcome"], "inconclusive")
+        self.assertEqual(r["root"]["attempts"][0]["dependencies"], [])
+        self.assertEqual(audit(self.out)["status"], "solved")
+
+    def test_test_repair_is_atomic_and_execution_errors_are_inconclusive(self):
+        proposal = dict(hypothesis="The prefix is positive.", check="answer[0] > 0",
+                        test=dict(problem="Sum the prefix.", success="Integer.", data={"xs": [3, 5]}))
+        bad = [dict(proposal, test=QUESTION), dict(proposal, check="other > 0"), dict(proposal, **BLOCK)]
+        r = self.fixture([*bad, proposal, compute, check, compute, check])
+        self.assertEqual(r["usage"]["repairs"], len(bad))
+        self.assertEqual(len(r["root"]["hypotheses"]), 1)
+        self.assertEqual(r["root"]["hypotheses"][0]["outcome"], "inconclusive")
+        self.assertEqual(audit(self.out)["answer"], 16)
+
+    def test_observation_survives_a_pause_without_an_extra_paid_call(self):
+        proposal = dict(hypothesis="Even subtotal.", check="answer % 2 == 0",
+                        test=dict(problem="Sum the prefix.", success="Integer.", data={"xs": [3, 5]}))
+        r = self.fixture([proposal, compute, (check, 10000)], limit=16000, output=10000)
+        self.assertEqual(r["root"]["hypotheses"][0]["outcome"], "test_passed")
+        self.assertEqual(audit(self.out)["pending"], "investigating")
+        first, self.out = self.out, self.base / "next"
+        self.fixture([compute, check], resume=first)
+        self.assertEqual(self.inputs[0]["hypothesis"]["outcome"], "test_passed")
+        self.assertEqual(audit(self.out)["all_round_tokens"], 10200)
+
+    def test_exhausted_check_can_be_investigated_without_losing_the_candidate(self):
+        answer = compute(dict(goal=QUESTION))
+        expensive = dict(answer["contract"], predicate="all(answer == sum(data['xs']) for i in range(100000))")
+        method = dict(answer=answer["contract"], evidence="Accumulate the terms once.",
+                      contract=dict(kind="calibration", format="Check a sum", cases=[
+                          dict(data=QUESTION["data"], answer=x, expected=x == 16) for x in [16, 15]]))
+        request = dict(need=[dict(purpose="validation", why="Find a check that fits the interpreter.")])
+        r = self.fixture([dict(answer, contract=expensive), request, method,
+                          dict(accept=True, reason="Summing once checks every term."), check])
+        self.assertIn("inconclusive", self.inputs[1]["recent"][-1]["reason"])
+        self.assertNotIn("contract", self.inputs[1])
+        self.assertEqual(self.inputs[2]["target_candidate"]["answer"], 16)
+        self.assertEqual(r["root"]["method_source"], "P1")
+        self.assertEqual(audit(self.out)["answer"], 16)
+
+    def test_agent_cannot_certify_labels_even_if_a_matching_prediction_is_legitimate(self):
+        proposed = dict(hypothesis="The total is sixteen.", check="answer == 16",
+                        test=dict(problem="Measure the subtotal.", success="Return an integer.",
+                                  data={"xs": [3, 5]}, contract=dict(kind="python", format="label",
+                                                                predicate="answer == 8")))
+        raw = dict(answer={"total": 16, "sign": 1}, evidence="Add the three values.",
+                   contract=dict(kind="python", format="labels",
+                                 predicate="answer['total'] == 16 and 1 == answer['sign']"))
+        rule = dict(raw["contract"], predicate="answer['total'] == sum(data['xs']) and answer['sign'] == 1")
+        accepted = dict(accept=True, reason="Sum is positive and equals sixteen.",
+                        negative_control={"total": 15, "sign": 1}, no_alternative="Exact fields.")
+        r = self.fixture([proposed, raw, dict(contract=rule), accepted])
+        self.assertEqual(r["usage"]["repairs"], 2)
+        self.assertEqual(r["root"]["dependencies"], {})
+        self.assertEqual(self.inputs[2]["candidate"]["answer"], raw["answer"])
+        self.assertIn("only repeats answer labels", self.inputs[2]["repair"])
+        self.assertEqual(audit(self.out)["answer"], raw["answer"])
+
+    def test_blocked_strategy_with_a_need_keeps_work_and_review_in_one_round(self):
+        change = dict(problem="What is the subtotal without the last entry?",
+                      success="Add the first two terms.", data={"xs": [3, 5]},
+                      why="Recover the prefix from the input.")
+        r = self.fixture([dict(**BLOCK, need=[change]), compute, check, compute, check])
+        self.assertEqual([c["id"] for c in self.inputs], ["R", "P1", "P1", "R", "R"])
+        why = self.inputs[1]["requests"][0]["why"]
+        self.assertIn(BLOCK["dead_end"], why)
+        self.assertIn(change["why"], why)
+        self.assertEqual(self.inputs[3]["dependencies"][0]["why"], why)
+        self.assertEqual(self.inputs[3]["dependencies"][0]["answer"], 8)
+        self.assertNotIn("why", self.inputs[4]["dependencies"][0])
+        self.assertNotIn("stop_reviews", r["root"])
+        receipt = audit(self.out, QUESTION)
+        self.assertEqual((receipt["round"], receipt["tokens_used"], receipt["answer"]), (1, 250, 16))
+        self.assertEqual(receipt["certificates"], 2)
+
+    def test_an_invalid_escape_route_does_not_close_or_weaken_the_problem(self):
+        circular = dict(**QUESTION, why="Try the identical question again.")
+        self.fixture([dict(**BLOCK, need=[circular]), compute, check])
+        self.assertIn("Circular dependency", self.inputs[1]["repair"])
+        self.assertEqual(audit(self.out, QUESTION)["answer"], 16)
+
+    def test_local_obstacle_pauses_before_dispatch_and_can_resume(self):
+        change = dict(problem="Compute the first subtotal.", success="Return its value.",
+                      data={"xs": [3, 5]}, why="The prefix is missing.")
+        r = self.fixture([(dict(**BLOCK, need=[change]), 10000)], limit=15000, output=10000)
+        self.assertEqual(len(self.inputs), 1)
+        self.assertEqual(r["problems"]["P1"]["status"], "paused")
+        self.assertEqual(audit(self.out)["stop"], "token_admission")
+        first, self.out = self.out, self.base / "next"
+        self.fixture([compute, check, compute, check], resume=first)
+        self.assertIn(BLOCK["dead_end"], self.inputs[0]["requests"][0]["why"])
+        self.assertEqual(audit(self.out, QUESTION)["all_round_tokens"], 10200)
+
     def test_stop_needs_a_missing_resource_and_is_never_a_negative_answer(self):
         reason = dict(accept=True, reason="A necessary observation is absent.")
         self.fixture([BLOCK, reason, dict(reason, missing="An additional measurement.")])

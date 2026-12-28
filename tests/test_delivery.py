@@ -55,6 +55,15 @@ class Delivery(unittest.TestCase):
         self.fit(self.ctx)
         self.assertEqual(self.ctx["dependencies"][0]["answer"], self.engine.nodes["P1"]["answer"])
 
+    def test_parent_rationale_yields_to_the_answer_and_the_window(self):
+        why = "Change the constraint µ."
+        self.engine.nodes.update(R=dict(dependencies={"P1": dict(why=why)}), P1=dict(answer=8))
+        ctx = dict(id="R", dependencies=[dict(id="P1", answer={"read": "P1"})])
+        self.fit(ctx, len(why.encode()))
+        self.assertEqual(ctx["dependencies"], [dict(id="P1", answer=8)])
+        self.fit(ctx, 1 + len(why.encode()))
+        self.assertEqual(ctx["dependencies"][0]["why"], why)
+
     def test_explicit_page_shrinks_before_reservation_without_skipping_bytes(self):
         self.ctx["resource"] = self.engine.resource(self.key, 0)
         self.ledger.limit = self.cost(self.ctx) - 1

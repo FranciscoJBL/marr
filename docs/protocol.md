@@ -24,6 +24,29 @@ The answer and the witness have separate roles. The `claim` adapter gives the re
 
 Evidence can be nonempty text, an object, a list, or a list of existing digest strings under `refs`. List assumptions separately under `assumptions`. A candidate can precede its method. A later `contract` alone checks the retained candidate. An `evidence` update alone keeps the answer, assumptions and refs unless explicitly replaced. A new `answer` requires its own evidence or references. Superseded witnesses remain available by digest. The researcher may also supply a `hypothesis`, a textual `test` and an executable prediction `check` over the original answer. A failing prediction never substitutes for a verified negative answer.
 
+### Testing a strategy
+
+When the next decision hinges on a prediction, return a separate decision before starting exploratory work. Give a neutral measurement that can succeed regardless of the prediction. For example, when choosing a route, first measure the carrying capacity of a bridge.
+
+```json
+{
+  "hypothesis": "The bridge can carry the full shipment in one trip.",
+  "test": {
+    "problem": "What is the current load rating of the bridge in the supplied inspection data?",
+    "success": "Return an integer number of kilograms and identify the applicable inspection."
+  },
+  "check": "answer >= data['shipment_kg']"
+}
+```
+
+The object-valued `test` is an ordinary problem with its own success criterion, inherited or explicit data and an optional pinned contract. Its identity, cycle checks, spending and review work like any other dependency. The child receives the question without the parent's proposed answer or predicate in its instructions. A measurement may itself require another test. Use ordinary `need` for prerequisites without a prediction.
+
+The engine applies `check` to the child's reviewed answer and data (boolean answers become 1 or 0). It records the subject ID, result and review binding before the next parent decision. A failed predicate refutes only the prediction. Errors, unsupported checks at evaluation time and missing reviewed answers are inconclusive. An invalid proposal goes back for repair before any child is created. The parent still needs its own evidence and independent review. The original text-valued `test` continues to describe a prediction about the final answer.
+
+For agent decisions, `stage` distinguishes choosing a direction from measuring an assigned question. A direct answer can finish in either stage. Dispatch each host decision in isolation. The engine controls transitions between replies. It cannot inspect a worker's private reasoning or enforce when a worker yields. If an unpinned certificate exhausts the interpreter or times out, the method is withdrawn and the witness retained. A cheaper equivalent method can be supplied or investigated. Input checks stay pinned.
+
+A prediction may compare the result to a constant. An agent-authored certificate must do more. The runtime returns direct equality checks against literal labels (including combinations of those comparisons) for correction. The guard applies to new proposals, including contracts supplied for children. It leaves user-supplied checks and historical archives intact. This narrow diagnostic cannot detect every weak predicate. The independent verifier must still examine the method and its scope.
+
 ### Prerequisites
 
 ```json
@@ -37,7 +60,11 @@ Evidence can be nonempty text, an object, a list, or a list of existing digest s
 
 A child inherits the supplied data unless the request sets `data`. It may have its own fixed contract. The parent receives summaries and can inspect a complete record by ID. For a validation problem use `{"need":[{"purpose":"validation","why":"The candidate needs a test of optimality."}]}`. A validation child receives the original target and, when available, the parent's `target_candidate`. It returns a method as its answer and a calibration as its contract. A reviewed method can check a retained candidate without another parent decision. It can in turn request validation of that calibration. See [validation](validation.md).
 
-Return `{"dead_end":"The available observations cannot distinguish the alternatives."}` to stop this approach. A parent receives the explanation. On a model or host run, a root stop first enters `assessing`. The verifier sees the obstacle and recent work. Return `{"accept":false,"reason":"...","next_step":"..."}` to continue in the current round, or `{"accept":true,"reason":"...","missing":"..."}` to record an unresolved blocker. A pause while assessing preserves the pending review. A reviewed dead end may be reopened with new resources. The token budget is a ceiling. Remaining funds alone do not establish a viable next step.
+If evidence excludes only the current approach, ask for the smallest remaining prerequisite with `need` as soon as it is clear. Give its constraint and the evidence in `why`. For example, if every route using a particular bridge exceeds the load limit, the remaining question might be whether another crossing can carry the load. A single failed route is insufficient to establish that condition. Resolve directly when possible.
+
+A researcher sending both `dead_end` and `need` reports a blocked approach and requests work in the current round. The engine includes the obstacle in each request's `why` and applies the ordinary dependency checks, including cycle checks. Invalid requests go back for repair. The parent receives the rationale when the evidence window permits and can always read its own node by ID. A rationale is context, never a verified premise. No new time, tokens or agents are granted.
+
+Return `{"dead_end":"The available observations cannot distinguish the alternatives."}` alone when there is no feasible next step. A parent receives the explanation. On a model or host run, a root stop first enters `assessing`. The verifier sees the obstacle and recent work. Return `{"accept":false,"reason":"...","next_step":"..."}` to continue in the current round, or `{"accept":true,"reason":"...","missing":"..."}` to record an unresolved blocker. A pause while assessing preserves the pending review. A reviewed dead end may be reopened with new resources. The token budget is a ceiling. Remaining funds alone do not establish a viable next step.
 
 ### Linking existing work
 
