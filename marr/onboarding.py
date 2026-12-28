@@ -19,6 +19,7 @@ def resource(name):
 
 # Only the unmodified, previously shipped instructions may be upgraded in place.
 PRIOR_SKILLS = {
+    "b9ebed4e78e4542013322b47a3f14724cab0280dabf26e0546e9e8e763efec8f",
     "14430538ec8f0993d677004746c2b4c0183ea47dfc1558e45518a4ab83e0dbd2",
     "45397108b995b5b48305b97b21c69f399a9b1763f9193b126a7134a95d33e4c0",
     "2de6f17bb0ce1d6112d8eed91edc1f67ea4c9a25fc75d1e61b0541ac2687c52c",
@@ -80,6 +81,8 @@ def configure(args, supplied):
     cfg["limits"] = limits
     if args.max_tokens is not None:
         limits["max_tokens"] = args.max_tokens
+    if getattr(args, "reserve_tokens", None) is not None:
+        limits["reserve_tokens"] = args.reserve_tokens
     if cfg.get("backend") == "plan":
         if args.plan_percent is not None:
             require("plan_budget" not in cfg, "Choose a plan budget in one place")

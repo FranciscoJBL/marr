@@ -9,7 +9,8 @@ from .study import Researchers
 
 
 def read(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    from .wire import loads
+    return loads(Path(path).read_text(encoding="utf-8"))
 
 
 def options(command):

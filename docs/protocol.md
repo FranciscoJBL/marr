@@ -4,6 +4,8 @@
 
 Input has nonempty `problem` and `success` strings, optional bounded `data`, an optional [answer schema](validation.md#answer-structure) named `answer_schema` and an optional pinned `contract`. Each role returns one JSON object. The [decision instructions](../marr/decisions.py) describe the current decision. When proposing a check, the validator sees the kernel vocabulary immediately. Request extended syntax and representation limits with `{"read":"formats"}`. A supplied input contract stays pinned.
 
+Problem and success text have no character quota. Use `marr run question.json --data-file table.json` to attach JSON data explicitly to a fresh question without inline data. MARR writes the expanded `problem.json` into the run for replay. A path inside a question never causes a file read. Avoid sensitive content in input and evidence. Duplicate object keys and nonfinite numbers fail before dispatch. The executable check still has [interpreter limits](validation.md) and the request must fit the authorized budget.
+
 ### Validator
 
 The first model or host decision on an unpinned question designs the test. A reviewed imported method can already fill this role. A validator sees the question, its own design prerequisites and any blind revision guidance. It cannot request the tree, parent solution or searcher's evidence. For the README question a one-sided test could be
@@ -22,6 +24,10 @@ The first model or host decision on an unpinned question designs the test. A rev
 ```
 
 A direct observation can replace `contract` with `"measure":"sum(data['counts'])"` for a question about a total. The expression may also return a bounded string, list or object. Boolean results use a `bool` goal schema. MARR records the design, evaluates the restricted data-only expression, checks the result and requests independent review without a researcher call. A decision combining design and answer is rejected. An inconclusive measurement returns for redesign. A method problem uses calibration instead.
+
+For a direct measurement, MARR can derive the hypothesis from the success criterion, the scope from the supplied question and the falsifier from disagreement with the declared calculation. Supply any of those strings to override the defaults before evaluation. A contract still needs all three. Optional `method_notes` can record `units`, `assumptions` and `limitations` as text. These notes and design references are context only.
+
+A design request may combine `need` with an `obstacle` string or an object containing `category` and `reason`. Use `spec:PARENT_ID` to read the public specification. A validator may establish a second retrieval criterion by adding `"exploratory":true` to a search with all three criteria. Subsequent exploratory searches keep that flag. Exploratory results are listed separately and cannot certify a known result. Both paths charge the same search allowance.
 
 ### Researcher
 
@@ -119,6 +125,12 @@ For a structured answer (list or object) when `require_control` is true and ther
 
 A new direct design supports the reviewed witness even if optional alternative controls pass. To qualify a new method for reuse, precommit its calibration in a validation subproblem. The engine assigns [validation scope](validation.md#what-may-be-reused). In the audit receipt, `positive_control` is true, false or null according to whether the alternative passed, failed or was absent. The archive records the actual alternative, its justification and the observed result. Replay checks the binding and reruns the controls. A review of a method problem uses its calibration cases instead of submitting additional controls.
 
+A reviewer can reject and include a text `missing_check`. Only the investigator decides whether to request work. For disputed negatives, `resolve` accepts the exact set of IDs in any order, either as a list sharing the review reason or as an object mapping each ID to its justification. Duplicates, omissions and unexpected IDs fail. Stored resolutions follow the dispute order and are bound to the review.
+
+The verifier records a diagnostic code, field path, step count and calibration statistics where applicable. A deadline or exhausted interpreter is inconclusive. The engine preserves the witness, keeps pinned checks fixed and can replace an inconclusive check. A rejected dependency rule is identified by content so a different reviewed rule is eligible. The configured verification deadline applies to counterexamples as well as ordinary checks.
+
+With `--resume OLD_RUN --reopen P2` you can retry a blocked dependency after providing new resources. Repeat `--reopen` to select several IDs. The Python equivalent is `Research(resume=old_run, reopen=["P2"])`. Affected ancestors require reassessment and previous reviews remain in the history. A request with `"optional":true` allows the parent to proceed without waiting for that consultation. A previously rejected validation approach can be revisited with a `revision` describing the changed test.
+
 ### Correction and retrieval
 
 A malformed response returns a diagnostic in `repair` to its author. If the contract alone failed, `rejected` focuses on that contract and any pending request. Keep the original criterion. Each model call uses the ordinary allowance. Repeated identical work pauses an unmetered deterministic program.
@@ -126,8 +138,10 @@ A malformed response returns a diagnostic in `repair` to its author. If the cont
 MARR stores evidence by digest. The working window controls how much supporting material accompanies one decision. It never truncates stored evidence. Recent reads, the rejected field, candidate evidence and dependency answers share the window. The runtime also checks the actual request reservation, including escaped data, instructions and output. Optional material that cannot fit stays accessible by reference. The question, current answer, contract and other required context still need to fit the round budget.
 
 - Read the graph with `{"read":"tree"}`, a problem with `{"read":"P1"}`, or evidence by SHA-256 ID. Use `offset` and optional positive `length` in bytes. A request returns a `resource` with ID, offset, total size, `next_offset` and UTF-8 text or base64. Stop when `next_offset == size`. A page may shrink to fit the remaining allowance.
-- A larger resource defaults to half the window per page so adjacent pages can travel together. Recent pages appear in `previous_resources`, newest first, while they fit. A short `note` on a read carries findings until replaced or the decision ends. Stateless sessions should retain key observations in that note.
-- Add `"artifacts":[{"name":"calculation.txt","text":"..."}]` or use `base64` for binary content. Portable basenames only. Limits are 16 files per reply, 256 KiB each and 16 MiB in total. Files stay inert.
+- A read can fill the window. Request a shorter `length` for adjacent pages. Recent pages appear in `previous_resources` while they fit. Include a `note` to carry key observations. Set `priority` to `answers`, `scope`, `evidence` or `requests` to choose which supporting material follows the explicit read.
+- When optional history, references, dependencies or search results prevent dispatch, their visible projection may become a `{"read":"context:…","bytes":N}` pointer. Page it like evidence, in the same role, task and round. These temporary pages stay out of the shared evidence store. The original question, active test, candidate answer and review controls must still fit.
+- Add `"artifacts":[{"name":"calculation.txt","text":"..."}]` or use `base64` for binary content. Use distinct portable basenames. Files stay inert. Check `artifact_budget.remaining_bytes` before sending the sum of UTF-8 or decoded file lengths. Repeated files count towards the total and resuming retains prior charges.
+- To authorize local files, set `attachment_directory` to a dedicated directory containing only approved regular files named by their lowercase SHA-256. Supply `{"name":"table.csv","sha256":"…"}` in the artifact list. A matching digest imports the file without including its contents in the decision. Anyone authorized to use this directory can import a file whose digest they know.
 - Search is opt-in. Send `{"search":"public query"}` by itself. See [retrieval and privacy](observability.md).
 
 ## Host-managed workers
@@ -136,7 +150,7 @@ Use `marr handoff problem.json --out RUN --brief --quiet` for a trusted host tha
 
 1. Watch `RUN/.marr/handoff/pending.json` for a new request ID and role. Dispatch a fresh worker with only that ID's `request.json`, instructions for returning a decision and the resources permitted for that task. Never forward the host conversation.
 2. The worker reads `RUN/.marr/handoff/ID/request.json` and atomically renames a completed file to `response.json` beside it. Return `{"request":"ID","worker":"unique-worker-ID","reply":{...}}`. The inner object follows the normal decision protocol. Keep the mailbox private.
-3. Repeat for each new request until the process exits. A stale ID, a repeated worker label within a round or an explicitly configured transport timeout (`--wait-seconds`) pauses work. There is no provider fallback. Host labels cannot prove isolation. Authorization, worker lifecycle and metering belong to the host. Unknown costs and tokens remain null.
+3. Repeat for each new request until the process exits. A stale ID, reuse across responsibilities or an explicitly configured transport timeout (`--wait-seconds`) pauses work. There is no provider fallback. The same worker can continue its own read or repair for the same task, role and phase. An optional `Handoff(..., verify_worker=callback)` can verify the worker, request ID and response envelope. Host labels alone cannot prove isolation. Authorization, worker lifecycle and metering belong to the host. Unknown costs and tokens remain null.
 
 While a writer holds its private OS lock, `marr audit RUN` reports `running`, a null stop reason and the path to the live tree. A second process cannot resume a live run. Exiting releases the lock even after an abrupt termination. An unfinished run with a recoverable snapshot then reports `paused` and `interrupted`. Checkpoint files alone cannot establish liveness in older releases.
 
@@ -146,7 +160,7 @@ Use `marr audit RUN` to recheck the saved record and see the stop reason, pendin
 
 ## Local programs
 
-Place `problem.json`, `researcher.py` and `verifier.py` in a trusted directory. Run `marr study DIRECTORY --out NEW_RESULTS`. Each program runs in its own Python process with one JSON context on stdin and one JSON decision on stdout. Programs have normal user privileges. Inspect their source before running. The engine fingerprints both programs and checks for changes.
+Place `problem.json`, `researcher.py` and `verifier.py` in a trusted directory. Run `marr study DIRECTORY --out NEW_RESULTS`. Each program runs in its own Python process with one JSON context on stdin and one JSON decision on stdout. Use `--study-seconds N` for a per-decision deadline. Zero disables the deadline for trusted local code. Stderr is excluded from the report. Programs have normal user privileges. Inspect their source before running. The engine fingerprints both programs and checks for changes.
 
 Common context fields include `id`, `goal`, `level`, `dependencies` and available `contract` or `candidate`. Level counts method nesting. A method problem includes `target`. Researchers receive recent diagnostics and requests. Verifiers receive a `phase` of `validation` or `literature`. Examples of separate algorithms are in [the v1 tests](../tests/test_v1.py).
 
@@ -159,14 +173,18 @@ The Python API accepts a trusted offline object declaring `offline = True` and i
 | `models`, `roles` | Allowlisted model IDs and optional `validator`, `researcher` and `verifier` assignments. Validator defaults to the researcher model in a separate context. |
 | `distinct_reviewer_model` | Require distinct model IDs for author and verifier. |
 | `limits.max_tokens` | Required for model work, shared across the round. Zero blocks model calls. |
-| `limits.evidence_bytes` | Shared working window for supporting material per decision, 1–512000 source bytes. Default 16384. JSON uses MARR's canonical encoding and files use raw bytes. |
+| `limits.attachment_bytes` | Authorized decoded attachment bytes for the whole archive. Defaults to 16 MiB. Zero disables nonempty attachments. Use `--attachment-bytes N` on `replay` or `findings` to authorize larger local reads. Earlier archives retain their original per-file and per-response limits. |
+| `limits.evidence_bytes` | Shared supporting material window. Any positive byte count. Default 16384. |
+| `limits.reserve_tokens` | Optional headroom withheld from subscription admission, also set by `--reserve-tokens`. Default zero. The CLI reports after execution and may exceed the remaining balance. |
+| `limits.response_bytes` | Pre-decode memory guard for HTTP or handoff responses. Default 2000000 bytes. Set it explicitly for larger envelopes. |
+| `limits.study_seconds` | Per-decision local study deadline. Default 90 seconds. JSON null disables it. |
 | `limits.max_agents` | Only for legacy offline programs. Model decisions have no worker-count budget. |
 | `limits.max_parallel` | Maximum concurrent decisions. Default 3 for chat and offline work, 1 for subscription runs. |
-| `limits.max_output_tokens` | Optional provider setting. The default reservation follows the token budget. The last reply can shrink to fit. |
+| `limits.max_output_tokens` | Chat output reservation. The last reply can shrink to fit. Native subscription CLIs cannot enforce it and reject this setting before dispatch. |
 | `limits.request_seconds`, `limits.verify_seconds` | Optional transport timeout and 5-second isolated proof timeout. |
 | `plan_budget` | Defaults to tokens only. An explicit `{"percent":N}` adds an account restriction. |
 
-Remove `max_depth`, `max_meta_depth`, `max_subdivisions`, `max_hypotheses`, `max_retries`, `max_repairs` and `max_subagents` from old configurations. The old `--mode` and trial limit flags are retired. The chat endpoint must accept non-streaming messages and `max_completion_tokens` and return `choices[0].message.content` and `usage`. Supply a private `key_env` for credentials and optional `prices` per million tokens by model.
+Remove `max_depth`, `max_meta_depth`, `max_subdivisions`, `max_hypotheses`, `max_retries`, `max_repairs` and `max_subagents` from old configurations. The old `--mode` and trial limit flags are retired. The chat endpoint must accept non-streaming messages and `max_completion_tokens` and return exactly one choice with `message.content` and `usage`. Content can be a string or a sequence of text parts. A single JSON fence is optional. Ambiguous objects and duplicate terminal receipts cannot establish a decision. A CLI failure preserves its sanitized category and receipt status. Unreconciled usage stops dispatch. Supply a private `key_env` for credentials and optional `prices` per million tokens by model.
 
 ## Migrating local studies
 
@@ -184,11 +202,11 @@ Use `marr run --resume RESULTS` with a fresh provider and budget authorization, 
 
 ### Review compatibility
 
-A new attempt with solved dependencies also records `premises`, mapping each dependency ID to the binding of its accepted review. The parent's review covers that map. The reader checks both the dependency list and those bindings. This protects the recorded relationship against inconsistent edits. A malicious writer able to replace every file can recompute hashes.
+An attempt lists solved dependencies available for consultation in `consulted`. A researcher may declare a subset in `premises`. By default, solved required dependencies support the conclusion. A method supplied by a dependency is always included. The attempt stores those IDs in `dependencies` and their accepted review bindings in `premises`. Only these premises propagate assumptions. The parent's review covers that map. The reader checks both the dependency list and those bindings. This protects the recorded relationship against inconsistent edits. A malicious writer able to replace every file can recompute hashes.
 
 New edges preserve the ordered list of requested IDs in `dependency_order`. This keeps P9 followed by P10 in the original order even though canonical JSON sorts object keys lexically. Archive inspection checks that the list contains every dependency exactly once. Original records without a list retain their previous handling.
 
-Original format 5 records without the map still replay using their original binding. Resuming an old pending review adds the map when the reviewer decides. Earlier readers cannot validate the extended binding on new multi-problem results. Use this revision or later to exchange them. The direct witness format and executable kernel are unchanged.
+Original format 5 records without the map still replay using their original binding. Resuming an old pending review adds the map when the reviewer decides. Earlier readers cannot validate the extended binding on new multi-problem results. Use this revision or later to exchange them. Earlier certificates are checked against the exact bundled implementation that created them. Current checks use compact UTF-8 for transport and payload sizes. Canonical identifiers retain the historical encoding.
 
 ### Controls across rounds
 

@@ -17,7 +17,8 @@ from .replay import checked_findings, pin, replay
 
 
 def read(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    from .wire import loads
+    return loads(Path(path).read_text(encoding="utf-8"))
 
 
 def live(url, local):
@@ -89,6 +90,8 @@ def cli():
     source = run.add_mutually_exclusive_group()
     source.add_argument("problem", nargs="?")
     source.add_argument("--goal", help="Problem in plain language")
+    run.add_argument("--data-file", type=Path, help="Attach JSON data from an explicit local file. Saves an expanded problem for replay.")
+    run.add_argument("--reserve-tokens", type=int, help="Withhold this many tokens from plan admission for the last call in flight.")
     run.add_argument("--success", help="What would count as success?")
     run.add_argument("--config", help="Private provider configuration")
     run.add_argument("--provider", choices=["codex", "claude"], help="Use your local CLI subscription")
@@ -99,6 +102,7 @@ def cli():
 
     study = sub.add_parser("study", help="Run trusted research programs in a supplied directory")
     study.add_argument("directory")
+    study.add_argument("--study-seconds", type=int, help="Trusted local program deadline in seconds. Zero disables the deadline.")
     host = sub.add_parser("handoff", help="Exchange decisions with isolated workers managed by the host")
     host.add_argument("problem", help="Problem JSON. Host manages authorization and worker costs")
     host.add_argument("--wait-seconds", type=int, help="Optional handoff transport timeout in seconds")
@@ -106,10 +110,14 @@ def cli():
         command.add_argument("--brief", action="store_true", help="Return only the checked outcome and accounting")
         command.add_argument("--no-checkpoints", action="store_true",
                              help="Disable private recovery generations during this round")
+        command.add_argument("--reopen", metavar="ID", action="append", default=[],
+                             help="With --resume, retry a blocked dependency and reassess its ancestors. Repeat for more.")
         command.add_argument("--resume", metavar="RESULTS", help="Continue saved work with a freshly authorized round")
         if command is study:
             command.add_argument("--max-agents", type=int, help="Offline program identities")
         command.add_argument("--evidence-bytes", type=int, help="Evidence window per decision in source bytes")
+        command.add_argument("--attachment-bytes", type=int, help="Decoded attachment bytes allowed across the archive")
+        command.add_argument("--attachment-directory", help="Directory of authorized local files named by SHA-256")
         command.add_argument("--max-parallel", type=int, help="Maximum parallel work")
         command.add_argument("--web-config", help="Opt into a web search policy from a JSON file")
         command.add_argument("--trace", choices=("full", "metadata"), help="Record traffic locally, optionally omit bodies")
@@ -144,10 +152,13 @@ def cli():
     memory.add_argument("--out", help="New selection file above all chosen runs")
     findings = sub.add_parser("findings", help="Recheck and list completed work, even in an unfinished run")
     findings.add_argument("directory")
+    for cmd in (findings, audit, memory, paper, pr):
+        cmd.add_argument("--attachment-bytes", type=int, help="Local attachment allowance for inspection")
     for mode, desc in [("replay", "Recheck certificates"), ("pin", "Export contract for review")]:
         cmd = sub.add_parser(mode, help=desc)
         cmd.add_argument("problem")
         cmd.add_argument("directory")
+        cmd.add_argument("--attachment-bytes", type=int, help="Local attachment allowance for inspection")
         if mode == "pin":
             cmd.add_argument("destination")
     args = parser.parse_args(None if len(sys.argv) > 1 else ["--help"])
@@ -158,13 +169,13 @@ def cli():
             return 0
         if args.command == "audit":
             from .outcome import audit
-            print(json.dumps(audit(args.directory), indent=2))
+            print(json.dumps(audit(args.directory, attachment_bytes=args.attachment_bytes), indent=2))
             return 0
         if args.command == "memory":
-            print(json.dumps(catalog(args.archives, args.out), indent=2))
+            print(json.dumps(catalog(args.archives, args.out, attachment_bytes=args.attachment_bytes), indent=2))
             return 0
         if args.command == "findings":
-            result, inventory = checked_findings(args.directory)
+            result, inventory = checked_findings(args.directory, attachment_bytes=args.attachment_bytes)
             print(json.dumps({"root_status": result["status"], **inventory}, indent=2, ensure_ascii=False))
             return 0
         if args.command == "experiment":
@@ -253,11 +264,11 @@ def cli():
         if args.command == "pr":
             revision = args.revision or subprocess.check_output(
                 ["git", "-C", args.directory, "rev-parse", "HEAD"], text=True).strip()
-            body = pull_request(args.directory, args.repo, revision)
+            body = pull_request(args.directory, args.repo, revision, attachment_bytes=args.attachment_bytes)
             sys.stdout.buffer.write(body.encode("utf-8"))
             return 0
         if args.command == "paper":
-            body = manuscript(args.directory)
+            body = manuscript(args.directory, attachment_bytes=args.attachment_bytes)
             if args.out:
                 with Path(args.out).open("x", encoding="utf-8") as out:
                     out.write(body)
@@ -275,10 +286,14 @@ def cli():
             if args.command == "run" and args.success is not None:
                 parser.error("Use --success with --goal, not a problem file")
             problem = read(Path(args.directory) / "problem.json" if local else args.problem)
+        if args.command == "run" and args.data_file is not None:
+            if args.resume or not isinstance(problem, dict) or "data" in problem:
+                parser.error("--data-file requires a new question without inline data")
+            problem = dict(problem, data=read(args.data_file))
         if args.command == "replay":
-            summary = replay(problem, args.directory)
+            summary = replay(problem, args.directory, attachment_bytes=args.attachment_bytes)
         elif args.command == "pin":
-            pin(problem, args.directory, args.destination)
+            pin(problem, args.directory, args.destination, attachment_bytes=args.attachment_bytes)
             summary = {"exported": args.destination, "notice": "Review this contract before using it as a criterion."}
         else:
             out = Path(args.out or datetime.now().strftime("runs/%Y%m%d-%H%M%S-%f"))
@@ -289,11 +304,15 @@ def cli():
                     parser.error("Handoff requires --out and retrieval off. If set, --wait-seconds must be positive")
                 programs = Handoff(out, args.wait_seconds)
             settings = programs.settings() if programs else configure(args, read(args.config) if args.config else {})
+            if local and args.study_seconds is not None:
+                settings["limits"]["study_seconds"] = args.study_seconds or None
             if args.web_config:
                 settings["web"] = read(args.web_config)
             if args.trace:
                 settings["trace"] = args.trace
-            for key in ("max_agents", "max_parallel", "evidence_bytes"):
+            if args.attachment_directory is not None:
+                settings["attachment_directory"] = args.attachment_directory
+            for key in ("max_agents", "max_parallel", "evidence_bytes", "attachment_bytes"):
                 if getattr(args, key, None) is not None:
                     settings.setdefault("limits", {})[key] = getattr(args, key)
 
@@ -301,19 +320,27 @@ def cli():
                 print(f"[{e['node']}] {e['phase']} · {e['message']}", file=sys.stderr, flush=True)
 
             source = args.resume
+            reopen = args.reopen
+            if reopen and not source:
+                parser.error("--reopen needs --resume and the ID of a blocked dependency")
             if source and not (Path(source) / "report.json").exists():
                 print("Resuming an interrupted dispatch. Pending work may repeat. "
                       "Reconcile any previous provider charges separately.", file=sys.stderr)
             while True:
+                if settings.get("backend") == "plan":
+                    reserve = settings["limits"].get("reserve_tokens", 0)
+                    print(f"Plan usage is reported after the call. A call may exceed the balance. "
+                          f"Admission reserve: {reserve} tokens.", file=sys.stderr)
                 engine = Research(settings, agents=programs, output=out, progress=None if args.quiet else log,
-                                  checkpoints=not args.no_checkpoints, resume=source, reuse=args.reuse, reuse_methods=args.reuse_methods,
+                                  checkpoints=not args.no_checkpoints, resume=source, reopen=reopen,
+                                  reuse=args.reuse, reuse_methods=args.reuse_methods,
                                   regressions=args.regressions_from, dispute=args.dispute, memory=args.memory,
                                   peer_hints=not args.no_peer_hints)
                 report = asyncio.run(engine.run(problem))
-                if args.command == "run" and args.problem is None:
+                if args.command == "run" and (args.problem is None or args.data_file is not None):
                     (out / "problem.json").write_text(json.dumps(problem, ensure_ascii=False, indent=2), encoding="utf-8")
                 if (programs or report["status"] != "paused" or args.quiet or not sys.stdin.isatty()
-                        or "token" not in report["root"]["reason"].lower()
+                        or report.get("stop_codes") != ["token_admission"]
                         or report["usage"]["unconfirmed_reservation"]):
                     break
                 print(f'Paused · {report["root"]["reason"]} · {out / "report.html"}', file=sys.stderr)
@@ -323,12 +350,13 @@ def cli():
                 more = sys.stdin.readline().strip()
                 if not more or more == "0":
                     break
-                if not more.isdecimal() or not 0 < int(more) <= 10**9:
+                if not more.isdecimal() or int(more) <= 0:
                     raise ValueError("Invalid token allowance. Round remains paused.")
                 settings["limits"]["max_tokens"] = int(more)
                 source, out = out, out.with_name(out.name + "-next")
+                reopen = []
             from .outcome import audit
-            receipt = audit(out, problem)
+            receipt = audit(out, problem, attachment_bytes=engine.attachments.limit)
             summary = {"execution": receipt, "mode": report["mode"], "status": report["status"], "reason": report["root"]["reason"],
                        "answer": report["root"].get("answer"), "usage": report["usage"],
                        "round": report["round"], "basis": report["root"].get("origin"),
@@ -344,7 +372,7 @@ def cli():
                 summary["unverified_candidate"] = report["root"]["candidate"]
             if report["status"] in ("paused", "dead_end"):
                 summary["resume"] = f"Supply --resume {out} with a new output directory and explicit round budget."
-            if args.command == "run" and args.problem is None:
+            if args.command == "run" and (args.problem is None or args.data_file is not None):
                 summary["problem"] = str(out / "problem.json")
             if args.brief:
                 summary = receipt

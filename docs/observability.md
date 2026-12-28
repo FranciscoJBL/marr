@@ -39,6 +39,10 @@ The authenticated stream omits raw message bodies, prompts and unreviewed answer
 
 When the root problem is solved, the monitor brings the PDF to the foreground. The web version provides direct access to the executive summary, a plain-language explanation (ELI5), the answer and the method. The report draws on recorded checks, evidence and review. It never needs a new model call. A researcher can supply `summary`, `eli5` and `method` strings inside structured evidence when compatible with the test. These explanatory notes are distinct from the executable certificate.
 
+A paused run with a proposed answer has a separate unverified-candidate indicator. Open the local report to inspect that answer and the reason for the pause. The shared status tree carries only the indicator. The accepted PDF and web version require final review.
+
+Explanatory text can be supplied directly in structured evidence or under an `explanation` object. MARR reads only named fields from the checked public evidence. The report distinguishes consultations from reviewed premises and links the latter to their review bindings. Schedule and coverage charts use the data structure and verify the displayed calculations independently of the question language. Long charts continue across pages. The PDF embeds DejaVu Sans for supported Unicode glyphs. For missing glyphs or scripts requiring complex layout, use the HTML version.
+
 The graph places each problem under its first parent. Additional links identify shared dependencies. Select an agent to inspect its activity, calls, tasks, messages and available usage. A request indicates work in progress until the reply or failure event. Animation illustrates routing and activity, not the percentage complete. Replay may stretch short transitions for readability. Elapsed time and token counts come from the journal.
 
 ## Shared work
@@ -51,12 +55,14 @@ Inspect numbered messages by sender, receiver, problem and depth. The journal re
 
 ## Files and privacy
 
-- `tree.json` is the live snapshot. The final `graph.json` includes all problem IDs, parents, dependencies, hypotheses, statuses and references. A researcher can request this graph with `{"read":"tree"}` or one record by ID.
+- `tree.json` carries only task structure, timing, state and counts. The final `graph.json` includes all problem IDs, parents, dependencies, hypotheses, statuses and references. A researcher can request this graph with `{"read":"tree"}` or one record by ID.
 - `findings.json` lists completed work. Use [marr findings](validation.md#inspect-a-run) to recheck the archive. Keep the prior round for its own trace.
 - `report.json` records `usage.repairs` and, on native chat and subscription runs, the total `instruction_chars` and `context_chars` across dispatches. They count the MARR message text before transport. Provider instructions, framing and model output are outside those character counts. Use the token ledger and quota readings for consumption.
 - `.marr/trace.jsonl` contains ordered run, tree, message and end events. Each message has a sequence, elapsed milliseconds, task, depth, channel, call, sender, receiver and payload. The log records explicit application data. HTTP authorization, hidden model reasoning and attachment bytes have no place in the payload.
 - `.marr/monitor.html` embeds the private journal for offline use. Git ignores both this directory and older `.lighthouse/` journals. The submission check rejects tracked files in it. Never attach an unreviewed transcript to a public PR.
-- `--trace metadata` keeps message routing and counts while omitting message bodies. The task tree, proposals, answers and diagnostics still contain research content. Automatic redaction of common credential fields cannot identify all sensitive free text. Inspect outputs before sharing them.
+- `--trace metadata` keeps routing, state and counts. It omits message bodies and descriptive tree fields in the journal. Full journals also exclude repair copies and raw resource pages from requests. Repair drafts stay in private storage. The engine strips reserved private reasoning and credential fields from candidate evidence before validation.
+- `export.json` lists core files and fingerprints of derived views. The evidence bundle still contains research content, including unverified proposals, failed trials, `knowledge/`, attachments, events and reports. Inspect every listed file, the programs and the manuscript. The export check can detect some credential patterns and private fields. It cannot identify every sensitive passage or decode arbitrary binary attachments.
+- Replay checks the scientific record independently of renderer changes. The PR and submission checks also regenerate the event log, tree, HTML and applicable PDF views of current runs. Inspect earlier archives with the corresponding release if their presentation differs.
 
 ## Search and evidence
 
@@ -64,18 +70,20 @@ Web access is opt-in per run. Add `--web-config config/web.json` for [Crossref](
 
 A validator sends `search` with `hypothesis`, `falsifier` and `scope` before the first lookup. A matching synthesis and independent support can go directly to literature review. Follow-ups and researcher queries use `{"search":"public query"}`. The engine sends the query to the configured endpoint. The next invocation of the same role receives `web.results` containing groups of records with IDs, titles, publishers or hosts, URLs and available snippets. An exact DOI requests its Crossref record. No agent can select an arbitrary network endpoint. Never include private data in a query. Results change over time. Each search decision consumes the shared token budget. An optional explicit `max_searches` protects a separately metered web account. Redesign receives only prior design searches. Web service billing is separate.
 
+Request a further page with `{"search":{"query":"public query","page":2}}`. Pages start at one. Each page consumes another search. A Crossref DOI lookup has one page. The providers are asked for six results per page. Every usable row in the response retains its original position in its ID and the full available text. The 3 MB download guard bounds each untrusted response. A provider may itself return only a snippet. Exploratory records cannot support a prior solution.
+
 The final response may include `known_solution` with `claim`, `consensus` and `support`. The last two fields identify retrieved results from this call sequence. The engine assesses evidence on an ordinal scale. The score is not a probability.
 
 | Score | Evidence requirement |
 | --- | --- |
 | 0 | No usable references or a flagged record. |
 | 1 | A source was found. Additional review requirements have not been met. |
-| 2 | Two different records from separate approved organizations, sufficient text and an explicit consensus or synthesis signal in the first source. Eligible for independent review. |
+| 2 | Two distinct records with text from separate approved organizations qualify for independent review in any language. |
 | 3 | An independent review accepts the exact claim, scope, evidence of consensus, independent corroboration and absence of material conflict. Both supporting passages match the retrieved records. Only this level earns Known. |
 
 The trusted registry maps exact Crossref publisher names or Brave hostnames to organization IDs. Assign aliases the same ID. Two publishers can report the same underlying research. The reviewer must reject that as independent support. Citation counts and the presence of a keyword cannot certify consensus. Insufficient text, uncertainty, conflicts or missing checks prevent the high rating. A high score is an auditable assessment. It cannot guarantee scientific truth, detect every retraction or replace expert review.
 
-In phase `literature` the verifier gets the goal and candidate sources. A local reviewer program must explicitly handle this phase when the study proposes eligible evidence. Return `accept`, `scope_matches`, `consensus`, `independent_support` and `no_conflict` as booleans, a `reason`, and `consensus_excerpt` and `support_excerpt` as matching passages of 16–260 characters. A distinct reviewer invocation can use the same underlying model. Use `distinct_reviewer_model` for additional separation. Archived certificate replay does not repeat searches or independently re-establish a consensus judgment.
+In phase `literature` the verifier gets the goal and candidate sources. A local reviewer program must explicitly handle this phase when the study proposes eligible evidence. Return `accept`, `scope_matches`, `consensus`, `independent_support` and `no_conflict` as booleans, a `reason`, and `consensus_excerpt` and `support_excerpt` as substantive matching passages. A distinct reviewer invocation can use the same underlying model. Use `distinct_reviewer_model` for additional separation. Offline inspection checks source IDs, eligibility under the recorded registry, all five judgments and exact quotations against saved search results. Humans still need to assess scope, independence and consensus.
 
 ## Compare two runs offline
 

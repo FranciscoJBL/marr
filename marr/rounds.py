@@ -1,9 +1,10 @@
 """A round owns spending authority. The problem graph outlives the round."""
 
 import asyncio
+from hashlib import sha256
 from copy import deepcopy
 
-from .chat import Chat
+from .chat import Chat, TransportError
 from .config import Exhausted
 from .delivery import deliver
 from .decisions import guidance
@@ -26,12 +27,42 @@ class Round:
         else:
             require(cfg["backend"] == "custom" and getattr(agents, "offline", False) is True,
                     "Custom research programs must declare offline = True. Use a native provider for metered work.")
+        from .study import Researchers
+        if isinstance(agents, Researchers):
+            from copy import copy
+            agents = copy(agents)  # A campaign may use different deadlines in paired trials.
+            agents.timeout = cfg["limits"]["study_seconds"]
         self.agents = agents
         self.remote = isinstance(agents, (Chat, Plan))
         self.ledger = Ledger(cfg)
         self.calls = []
         self.stop = None
+        self.stop_codes = []
         self.settled = asyncio.Event()
+        self.pages = {}
+
+    def reference(self, node, role, raw):
+        key = "context:" + sha256(raw).hexdigest()
+        self.pages[node, role, key] = raw
+        return dict(read=key, bytes=len(raw))
+
+    def context_page(self, node, role, key, offset=0, length=None):
+        from .delivery import page
+        raw = self.pages.get((node, role, key))
+        require(raw is not None, "Read only an available page for this role and task")
+        require(type(offset) is int and 0 <= offset <= len(raw), "Offset past end")
+        window = self.cfg["limits"]["evidence_bytes"]
+        if length is None:
+            length = window
+        require(type(length) is int and length > 0, "Expected a positive byte length")
+        return page(key, offset, len(raw), raw[offset:offset + min(window, length)])
+
+    def halt(self, reason, code="pending"):
+        """Preserve concurrent causes even when only one message fits the task history."""
+        if code not in self.stop_codes:
+            self.stop_codes.append(code)
+        if not self.stop or code == "unreconciled_usage":
+            self.stop = reason
 
     def usage(self):
         stats = self.ledger.summary()
@@ -60,12 +91,17 @@ class Round:
         model = self.cfg["roles"][role]
         plan = isinstance(client, Plan)
         if self.stop:
-            raise Exhausted(self.stop)
+            raise Exhausted(self.stop, self.stop_codes[0] if self.stop_codes else "pending")
         if plan:
-            client.budget.check()
-            if ledger.blocked or ledger.available() <= 0:
-                raise Exhausted("No remaining token allowance")
-            await asyncio.to_thread(client.admit, model)
+            try:
+                client.budget.check()
+                if ledger.blocked or ledger.available() <= 0:
+                    raise Exhausted("No remaining token allowance", "token_admission")
+                await asyncio.to_thread(client.admit, model)
+            except Exhausted as exc:
+                if exc.code == "pending":
+                    exc.code = "plan_guard"
+                raise
             if client.budget.limit is not None:
                 ctx["plan_points"] = round(client.budget.limit - client.budget.spent(), 8)
 
@@ -79,13 +115,14 @@ class Round:
         # instead of pausing a funded round or losing a page to a temporary shortage.
         original = deepcopy(ctx) if ledger.reserved else None
         while True:
-            deliver(ctx, blobs, nodes, self.cfg["limits"]["evidence_bytes"], fits)
+            deliver(ctx, blobs, nodes, self.cfg["limits"]["evidence_bytes"], fits,
+                    lambda raw: self.reference(ctx["id"], role, raw))
             if not ledger.reserved or fits():
                 break
             self.settled.clear()
             await self.settled.wait()
             if self.stop:
-                raise Exhausted(self.stop)
+                raise Exhausted(self.stop, self.stop_codes[0] if self.stop_codes else "pending")
             ctx.clear()
             ctx.update(deepcopy(original), remaining_tokens=ledger.available())
         if self.remote:
@@ -110,11 +147,19 @@ class Round:
             ticket["replied"] = isinstance(reply, dict)
             return reply
         envelope = {}
+        failure = None
         try:
             envelope = await asyncio.to_thread(client.send, body)
             reply = client.parse(envelope)
             ticket["replied"] = True
             return reply
+        except TransportError as exc:
+            failure = str(exc)
+            raise
+        except Exhausted as exc:
+            if plan and exc.code == "pending":
+                exc.code = "plan_guard"
+            raise
         finally:
             self.settled.set()
             row = ledger.settle(reservation, model, ticket["agent"], envelope.get("usage"))
@@ -123,13 +168,18 @@ class Round:
                 try:
                     await asyncio.to_thread(client.settle, row, envelope, ticket["task"])
                 except Exhausted as exc:
-                    self.stop = str(exc)
-                self.stop = self.stop or client.budget.block
+                    self.halt(str(exc), "plan_guard")
+                if client.budget.block:
+                    self.halt(client.budget.block, "plan_guard")
             if not row["measured"] or row.get("total_tokens") == 0:
                 ledger.blocked = True
-                self.stop = "Unreconciled or zero provider usage. Check the account before continuing."
+                self.halt("Unreconciled or zero provider usage. Check the account before continuing.",
+                          "unreconciled_usage")
             elif ledger.blocked or ledger.spent >= ledger.limit:
                 ledger.blocked = True
-                self.stop = self.stop or f"Token guard reached ({ledger.spent} / {ledger.limit})"
+                self.halt(f"Token guard reached ({ledger.spent} / {ledger.limit})", "token_admission")
+            if failure:
+                row.update(provider_error=failure, receipt=row["measured"])
+                self.halt(failure, "provider_error")
             ticket.update(row)
             notify("usage", row)

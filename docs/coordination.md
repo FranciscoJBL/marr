@@ -1,5 +1,7 @@
 # Coordination rules
 
+**Every restriction must earn its place.** Identify the concrete failure it prevents, the affected route and the evidence that justifies enforcement. Remove an unjustified limit instead of raising it. Prefer a choice or a reversible default when the investigator can decide. Keep authorized spending, privacy, independent review, safe execution and evidence integrity enforceable. Test both a legitimate case the rule could block and an adverse case it must stop.
+
 The research unit is a problem. The runtime enforces boundaries that have to hold for every approach. Within them the investigator decides how to work.
 
 | Rule | Consequence |

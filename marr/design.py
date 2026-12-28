@@ -16,10 +16,23 @@ def criteria(reply, call):
     return {**{k: text(reply.get(k), k) for k in sorted(FIELDS)}, "by": call}
 
 
+def methodology(notes):
+    require(type(notes) is dict and set(notes) <= {"units", "assumptions", "limitations"},
+            "Method notes may specify units, assumptions or limitations only")
+    return {k: text(v, k) for k, v in notes.items()}
+
+
 def decide(engine, node, reply, call):
     """Consume design decisions locally. Pass shared read, retrieval and obstacle actions on."""
-    if set(reply) == {"need"}:
-        keys = engine.attach(node, reply["need"])
+    if "need" in reply:
+        require(set(reply) <= {"need", "obstacle"}, "Request prerequisites with an optional obstacle")
+        obstacle = reply.get("obstacle")
+        if type(obstacle) is dict:
+            require(set(obstacle) == {"category", "reason"}, "Describe the obstacle with category and reason")
+            obstacle = text(obstacle["category"], "category") + " – " + text(obstacle["reason"], "reason")
+        elif "obstacle" in reply:
+            obstacle = text(obstacle, "obstacle")
+        keys = engine.attach(node, reply["need"], obstacle=obstacle)
         node["design_dependencies"] = list(dict.fromkeys(node.get("design_dependencies", []) + keys))
         if (any(engine.nodes[k]["level"] > node["level"] for k in keys)
                 and not node.get("author", "").startswith("validator-")):
@@ -39,6 +52,17 @@ def decide(engine, node, reply, call):
 
 def retrieval(engine, node, reply, call):
     """Precommit what public evidence could settle this problem before fetching it."""
+    if "exploratory" in reply:
+        require("retrieval_design" in node and reply["exploratory"] is True
+                and set(reply) - {"exploratory", "search"} in (FIELDS, set()),
+                "Use a separate exploratory criterion after the original search")
+        if "exploratory_design" not in node:
+            node["exploratory_design"] = criteria(reply, call)
+            engine.remember(node, "exploration", node["exploratory_design"]["hypothesis"])
+        elif "scope" in reply:
+            require(all(text(reply[k], k) == node["exploratory_design"][k] for k in FIELDS),
+                    "Keep the exploratory criterion")
+        return {"search": reply["search"], "exploratory": True}
     if "retrieval_design" not in node:
         require(set(reply) == FIELDS | {"search"}, "Give hypothesis, falsifier and scope with the first search")
         node["retrieval_design"] = criteria(reply, call)
@@ -51,7 +75,8 @@ def retrieval(engine, node, reply, call):
 
 
 def brief(node):
-    return {k: node["designs"][-1][k] for k in sorted(FIELDS)}
+    record = node["designs"][-1]
+    return {k: record[k] for k in sorted(FIELDS | {"method_notes"}) if k in record}
 
 
 def discrepancy(node, other):
@@ -86,9 +111,16 @@ def measurement(expression, shape=None):
 
 
 def commit(engine, node, reply, call):
-    require(set(reply) - {"refs"} in (FIELDS | {"contract"}, FIELDS | {"measure"}),
+    if "measure" in reply:
+        # Fill only omitted criteria, before computation. Explicit judgments take precedence.
+        reply = dict({"hypothesis": node["goal"]["success"],
+                      "falsifier": "The answer differs from the declared data measurement.",
+                      "scope": "Supplied data for " + node["goal"]["problem"]}, **reply)
+    require(set(reply) - {"refs", "method_notes"} in (FIELDS | {"contract"}, FIELDS | {"measure"}),
             "Before solving, give hypothesis, falsifier, scope and contract or measure. Omit answer and evidence.")
     design = criteria(reply, call)
+    if "method_notes" in reply:
+        design["method_notes"] = methodology(reply["method_notes"])
     if "refs" in reply:
         # Design references are labels such as record IDs, never certified evidence.
         require(type(reply["refs"]) is list, "Expected a list of record IDs")
@@ -103,6 +135,8 @@ def commit(engine, node, reply, call):
     design.update(after=len(node["attempts"]), contract=rule)
     node.setdefault("designs", []).append(design)
     engine.remember(node, "design", design["hypothesis"])
+    if node.pop("retry_witness", False):
+        node.pop("needs_revision", None)
     if "measure" in design:
         try:
             value = Machine().visit(expr, {"data": node["goal"]["data"]})
@@ -129,6 +163,14 @@ def inspect(node):
         require(criteria(prior, prior["by"]) == prior, "Invalid retrieval design")
         if "design" in node.get("literature", {}):
             require(node["literature"]["design"] == fingerprint(prior), "Changed retrieval criterion")
+    if "exploratory_design" in node or "exploratory_searches" in node:
+        other = node.get("exploratory_design", {})
+        require("retrieval_design" in node and criteria(other, other.get("by", "")) == other,
+                "Invalid exploratory criterion")
+        indices = node.get("exploratory_searches", [])
+        require(type(indices) is list and all(type(i) is int and 0 <= i < len(node.get("searches", []))
+                                              for i in indices) and indices == sorted(set(indices))
+                and not set(indices).intersection(node.get("design_searches", [])), "Invalid exploratory search")
     designs = node.get("designs", [])
     last = 0
     for design in designs:
@@ -137,6 +179,8 @@ def inspect(node):
         require(design["by"].startswith("validator-") and
                 last <= design["after"] <= len(node["attempts"]), "Invalid design order")
         last = design["after"]
+        if "method_notes" in design:
+            methodology(design["method_notes"])
         check_spec(design["contract"], node["level"])
         if "measure" in design:
             rule, _ = measurement(design["measure"], node["goal"].get("answer_schema"))

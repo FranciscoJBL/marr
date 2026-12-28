@@ -1,21 +1,62 @@
 """Bind the editorial narrative to a replayed evidence bundle without running study programs."""
 
-import json
 import re
+import warnings
 from pathlib import Path
 
-from .archive import links
+from .archive import check_views, links
 from .config import goal
+from .observe import PRIVATE_DIRS, confidential
 from .report import inline
 from .tree import check_tree, outcome_text, task_index
 from .kernel import encode, require
 from .proof import digest
 from .replay import checked_findings, replay
 from .study import Researchers, published_identity
+from .wire import loads
 
 
 def read(path):
     return path.read_text(encoding="utf-8")
+
+
+def sections(notes):
+    """Read ATX and setext headings outside fenced code. Keep all repeated material."""
+    names = ("Abstract", "Method", "Results", "Limitations", "Sources")
+    wanted = {name.casefold(): name for name in names}
+    lines, headings = notes.splitlines(), []
+    fence = None
+    for i, line in enumerate(lines):
+        if fence:
+            if re.fullmatch(r" {0,3}" + fence[0] + "{" + str(len(fence)) + r",}\s*", line):
+                fence = None
+            continue
+        marker = re.match(r" {0,3}(\x60{3,}|~{3,})", line)
+        if marker:
+            fence = marker[1]
+            continue
+        atx = re.fullmatch(r" {0,3}(#{1,2})(?:[ \t]+(.*))?", line)
+        if atx:
+            name = re.sub(r"[ \t]+#+[ \t]*$", "", atx[2] or "").strip()
+            headings.append((i, i+1, name if len(atx[1]) == 2 else ""))
+        elif i and lines[i-1].strip() and re.fullmatch(r" {0,3}-+\s*", line):
+            name = lines[i-1].strip()
+            if name.casefold() in wanted:
+                headings.append((i-1, i+1, name))
+    result = {}
+    for (index, start, title), (end, _, _) in zip(headings, [*headings[1:], (len(lines), 0, "")]):
+        name = wanted.get(title.casefold())
+        if not name:
+            continue
+        body = "\n".join(lines[start:end]).strip()
+        if name in result:
+            warnings.warn(f"Duplicate editorial section {name}", stacklevel=2)
+        if not body:
+            warnings.warn(f"Empty editorial section {name}", stacklevel=2)
+        result.setdefault(name, []).append(body)
+    for name in names:
+        require(name in result, f"Missing editorial section {name}")
+    return {name: "\n\n".join(parts).strip() for name, parts in result.items()}
 
 
 def legacy_fingerprints(directory):
@@ -23,16 +64,16 @@ def legacy_fingerprints(directory):
     return {role: digest((directory / f"{role}.py").read_bytes()) for role in ("adversary", "builder", "reviewer")}
 
 
-def manuscript(directory):
+def manuscript(directory, *, attachment_bytes=None):
     directory = Path(directory)
-    data = json.loads(read(directory / "problem.json"))
+    data = loads(read(directory / "problem.json"))
     src = directory / "results"
-    notes = read(directory / "analysis.md").strip()
-    for section in ("Abstract", "Method", "Results", "Limitations", "Sources"):
-        require(f"\n## {section}\n" in notes, f"Missing editorial section {section}")
-    result = json.loads(read(src / "report.json"))
+    notes = read(directory / "analysis.md").strip("\r\n")
+    sections(notes)
+    notes = notes.strip()
+    result = loads(read(src / "report.json"))
     if result["version"] == 5:
-        checked_findings(src)
+        checked_findings(src, attachment_bytes=attachment_bytes)
         root = result["root"]
         require(encode(goal(data)) == encode(root["goal"]), "Study question changed")
         if result["settings"]["backend"] == "study":
@@ -46,6 +87,13 @@ def manuscript(directory):
             if "validation_scope" in root["attempts"][-1]:
                 lines += ["", "Validation scope · " + inline(root["attempts"][-1]["validation_scope"])]
             command = f"python -m marr replay {path}/problem.json {path}/results"
+        elif result["status"] == "known":
+            lines += ["", "Independent literature review accepted this prior result.", "",
+                      inline(root["literature"]["claim"]), "",
+                      "The archive checks the retrieved records, quotations and recorded judgments. "
+                      "Review the scope, source independence and evidence of consensus separately. "
+                      "This finding has no executable certificate for the central question."]
+            command = f"python -m marr findings {path}/results"
         else:
             lines += ["", "The central question remains uncertified. Inspect the individual findings."]
             command = f"python -m marr findings {path}/results"
@@ -217,20 +265,55 @@ def record(directory, data, result, notes):
     return "\n".join(lines) + "\n"
 
 
-def pull_request(directory, repo, revision):
+def public_files(directory):
+    """The private run directories are excluded as a whole. Never follow a link into another tree."""
+    require(directory.is_dir() and not directory.is_symlink(), "Expected an ordinary study directory")
+    pending = [directory]
+    while pending:
+        for path in pending.pop().iterdir():
+            require(not path.is_symlink(), "Linked study file")
+            if path.name in PRIVATE_DIRS:
+                require(path.is_dir(), "Invalid private directory")
+                continue
+            if path.is_dir():
+                pending.append(path)
+            else:
+                require(path.is_file(), "Expected an ordinary study file")
+                yield path
+
+
+def review_package(directory, *, attachment_bytes=None):
+    """The PR and submission check share an export gate. Drafting a paper remains possible."""
+    paths = list(public_files(directory))
+    result = loads(read(directory / "results/report.json"))
+    require(result["version"] in (3, 4, 5) and result.get("mode") == "research",
+            "Use a research record in archive format 3 or later")
+    require(result["status"] != "error" and not {"provider_error", "engine_error", "unreconciled_usage"}.intersection(
+            result.get("stop_codes", [])), "Resolve operational errors before submission")
+    body = manuscript(directory, attachment_bytes=attachment_bytes)
+    require(read(directory / "REPORT.md") == body, "Regenerate REPORT.md before requesting review")
+    if result["version"] == 5:
+        require(all(node["status"] != "error" for node in result["problems"].values()),
+                "Resolve operational errors before submission")
+        if result["status"] == "solved":
+            require("negative_control" in result["root"]["attempts"][-1],
+                    "A successful submission requires a checked negative_control")
+        check_views(result, directory / "results")
+    for path in paths:
+        require(not confidential(path.name) and not confidential(path.read_bytes().decode("utf-8", "replace")),
+                "Possible confidential material in the public package. Inspect files before sharing.")
+    return result
+
+
+def pull_request(directory, repo, revision, *, attachment_bytes=None):
     """Produce a portable PR body with links to the contributor's exact GitHub revision."""
     require(re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo)
             and re.fullmatch(r"[0-9a-f]{40}", revision), "Expected owner/repo and a full commit SHA")
     directory = Path(directory)
     require(re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", directory.name), "Invalid problem slug")
-    body = manuscript(directory)
-    require(read(directory / "REPORT.md") == body, "Regenerate REPORT.md before requesting review")
-    result = json.loads(read(directory / "results/report.json"))
-    require(result["version"] in (3, 4, 5) and result.get("mode") == "research",
-            "Use a research record in archive format 3 or later")
+    result = review_package(directory, attachment_bytes=attachment_bytes)
+    notes = sections(read(directory / "analysis.md"))
     prefix = f"https://github.com/{repo}/blob/{revision}/problems/{directory.name}/"
-    def section(name):
-        return body.split(f"\n## {name}\n", 1)[1].split("\n## ", 1)[0].strip()
     root = result["root"]
     status = result["status"]
     check = (f'python -m marr replay problems/{directory.name}/problem.json problems/{directory.name}/results'
@@ -241,7 +324,7 @@ def pull_request(directory, repo, revision):
 
 **{result['mode'].capitalize()} · {status}**
 
-{section("Abstract")}
+{notes["Abstract"]}
 
 [Read the report]({prefix}REPORT.md) · [Inspect the inputs]({prefix}problem.json) · [Check the run]({prefix}results/report.json){inventory}
 
@@ -251,11 +334,11 @@ def pull_request(directory, repo, revision):
 
 ## Method
 
-{section("Method")}
+{notes["Method"]}
 
 ## What needs review
 
-{section("Limitations")}
+{notes["Limitations"]}
 
 Please check the criterion, the independent method and the source material before deciding whether to integrate this work.
 

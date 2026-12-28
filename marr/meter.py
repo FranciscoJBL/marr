@@ -12,6 +12,7 @@ def currency(amount):
 class Ledger:
     def __init__(self, cfg):
         self.limit = cfg["limits"]["max_tokens"]
+        self.headroom = cfg["limits"].get("reserve_tokens", 0)
         self.plan = cfg["backend"] == "plan"
         self.prices = cfg["prices"]
         self.reserved = self.spent = self.uncertain = 0
@@ -21,27 +22,27 @@ class Ledger:
     @staticmethod
     def envelope(body):
         # Admission bound for byte-level tokenizers with a bounded message envelope.
-        from .kernel import encode
-        prompt = len(encode(body).encode("utf-8")) + 256
+        from .wire import packet
+        prompt = len(packet(body).encode("utf-8")) + 256
         output = body["max_completion_tokens"]
         return prompt, output
 
     def available(self):
-        return self.limit - self.spent - self.reserved
+        return self.limit - self.headroom - self.spent - self.reserved
 
     def fit_output(self, body):
         """Use a smaller final completion when the full reservation would strand tokens."""
         prompt, output = self.envelope(body)
         room = self.available() - prompt
         if room <= 0:
-            raise Exhausted("Token budget cannot cover the prompt and a reply")
+            raise Exhausted("Token budget cannot cover the prompt and a reply", "token_admission")
         body["max_completion_tokens"] = min(output, room)
 
     def reserve(self, body):
         prompt, output = self.envelope(body)
         amount = prompt + output
         if self.blocked or amount > self.available():
-            raise Exhausted("Token budget cannot cover another request")
+            raise Exhausted("Token budget cannot cover another request", "token_admission")
         self.reserved += amount
         return prompt, output
 
@@ -92,7 +93,7 @@ class Ledger:
                      c.get(key) is not None for c in self.calls) else None
                  for key in ("input_tokens", "cached_tokens", "uncached_input_tokens", "cache_write_tokens",
                              "output_tokens", "reasoning_tokens", "nonreasoning_output_tokens", "total_tokens")}
-        return {**stats, "cost_usd": cost, "max_tokens": self.limit, "api_calls": len(self.calls),
+        return {**stats, "cost_usd": cost, "max_tokens": self.limit, "reserve_tokens": self.headroom, "api_calls": len(self.calls),
                 "unconfirmed_reservation": self.uncertain, "known_tokens": self.spent,
                 "blocked": self.blocked, "calls": self.calls}
 

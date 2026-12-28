@@ -2,7 +2,7 @@
 
 import asyncio
 
-from . import archive
+from . import archive, inquiry
 from .kernel import Invalid, require
 
 
@@ -19,7 +19,14 @@ async def schedule(engine, root, limits):
             for key, n in engine.nodes.items():
                 if key in busy or n["status"] in archive.TERMINAL:
                     continue
-                pending = [k for k in n["dependencies"] if engine.nodes[k]["status"] not in archive.TERMINAL]
+                if n.get("awaiting_definition"):
+                    continue
+                if n.get("questions"):
+                    since.setdefault(key, engine.serial)
+                    ready.append(n)
+                    continue
+                pending = [k for k, edge in n["dependencies"].items()
+                           if not edge.get("optional") and engine.nodes[k]["status"] not in archive.TERMINAL]
                 if len(pending) == 1:
                     child = pending[0]
                     releases[child] = releases.get(child, 0) + 1
@@ -40,8 +47,8 @@ async def schedule(engine, root, limits):
                         engine.publish(n)
                 return
             occupied = {owner for key, owner in active.values()}
-            slots = limits["max_parallel"] if engine.agentic else limits["max_agents"] - 1
-            pool = {i for i in range(1, slots + 1) if f"researcher-{i}" not in occupied}
+            slots = limits["max_parallel"]
+            known = {call["agent_id"] for call in engine.round.calls}
 
             def priority(node):
                 # A parent one result away buys one decision of priority. Age breaks ties.
@@ -53,20 +60,17 @@ async def schedule(engine, root, limits):
                     break
                 key = n["id"]
                 if n["status"] in ("verifying", "literature", "assessing"):
-                    owner = "verifier"
-                    if owner in occupied:
-                        continue
+                    choices = ["verifier", *(f"verifier-{i}" for i in range(2, slots + 1))]
                 else:
-                    if not pool:
-                        continue
-                    slot = engine.owners.get(key)
-                    if slot is None:
-                        slot = engine.owners[key] = min(pool)
-                    if slot not in pool:
-                        continue
-                    pool.remove(slot)
-                    owner = f"researcher-{slot}"
+                    choices = [f"researcher-{i}" for i in range(1, slots + 1)]
+                # Keep an offline identity available on each side of the review boundary.
+                owner = next((name for name in choices if name not in occupied and
+                              (engine.agentic or len(known | {name, "researcher-1", "verifier"})
+                               <= limits["max_agents"])), None)
+                if not owner:
+                    continue
                 occupied.add(owner)
+                known.add(owner)
                 del since[key]
                 active[asyncio.create_task(engine.turn(n, owner))] = (key, owner)
             require(active, "No reachable problem")
@@ -76,6 +80,17 @@ async def schedule(engine, root, limits):
             for task in done:
                 del active[task]
                 task.result()
+        # The answer did not need all optional branches. Settle admitted work
+        # without buying another turn, and preserve the remaining work for inspection.
+        if active:
+            await asyncio.gather(*active)
+            active.clear()
+        for n in engine.nodes.values():
+            inquiry.observe(engine, n)
+            if n["status"] not in archive.TERMINAL:
+                n.update(next=n["status"], status="paused")
+                engine.remember(n, "pause", "Root finished before this consultation")
+                engine.publish(n)
     finally:
         if active:
             engine.round.stop = engine.round.stop or "Dispatch interrupted"

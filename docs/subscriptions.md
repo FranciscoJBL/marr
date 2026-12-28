@@ -48,6 +48,10 @@ The second command uses the default token-only mode. Quota readings may be unava
 
 When tokens run out the current reply is retained. An interactive run can ask you to authorize a new round with an additional token amount and a fresh allowance under the same plan policy. Press Enter to stay paused. Otherwise use `--resume RESULTS` with a newly authorized budget. Inspect uncertain usage before continuing. Each round records previous usage separately.
 
+For Codex the account check prefers the structured `account/read` response and accepts only ChatGPT mode. Older CLI versions can confirm a ChatGPT login with the status command. API credentials and endpoint overrides block subscription dispatch.
+
+A plan CLI exposes usage after execution. A single invocation may exceed the remaining balance. The optional `--reserve-tokens N` withholds N authorized tokens from admission. It does not increase the budget or guarantee the final cost. Leave it unset to use the full allowance for admission. The chat-only `max_output_tokens` setting is rejected for a plan. If the CLI exits unsuccessfully, check the safe error category and receipt status before deciding whether to resume.
+
 ## What the numbers mean
 
 - **Role invocations** share a token ledger. Each admission starts at most one CLI process for the role. A CLI may make multiple internal requests. Plan dispatch is serial so two siblings cannot race past the same observation. Separate MARR processes have separate budgets.

@@ -1,10 +1,10 @@
 """Target-specific regressions, reviewed methods and reusable certificates."""
 
-import json
 import re
 from graphlib import TopologicalSorter
 from pathlib import Path
 
+from .wire import loads
 from .kernel import encode, require
 from .proof import digest
 
@@ -53,6 +53,8 @@ class Knowledge:
         self.disputed = set()
         self.imports = []
         self.variants = {}
+        self.offers = {}
+        self.alternatives = {}
         self.disagreements = {}
         self.questions = {}
         self.method_choices = {}
@@ -66,6 +68,7 @@ class Knowledge:
         assumptions = fingerprint(sorted(set(link["assumptions"])))
         rows = self.variants.setdefault(key, {})
         ident = (link["run"], link["node"])
+        self.offers[ident] = (link, answer), evidence
         rows[ident] = dict(run=link["run"], node=link["node"], answer=fingerprint(answer),
                            assumptions=assumptions, obligation=key)
         prior = self.certificates.get(key)
@@ -97,10 +100,29 @@ class Knowledge:
             else:
                 question = "Are these distinct valid witnesses or does the check miss a constraint?"
             self.disagreements[group] = dict(problem=question, sources=[variants[i] for i in sorted(variants)])
+            choices = {i: self.offers[i] for i in sorted(variants)}
             for key in {v["obligation"] for v in variants.values()}:
                 self.questions[key] = question
+                self.alternatives[key] = choices
                 self.certificates.pop(key, None)
                 self.imported_evidence.pop(key, None)
+
+    def options(self, node):
+        """Only expose reviewed alternatives after a matching contract has been chosen."""
+        if "contract" not in node:
+            return []
+        return [dict(run=link["run"], node=link["node"], proof=link["proof"],
+                     obligation=link["obligation"], answer=answer, assumptions=link["assumptions"])
+                for (link, answer), _ in self.alternatives.get(obligation(node), {}).values()]
+
+    def choose(self, node, selection):
+        """A selection supplies a candidate, never the source's verdict or contract."""
+        require("contract" in node and type(selection) is dict and set(selection) == {"run", "node"}
+                and all(type(v) is str for v in selection.values()), "Choose an offered run and node")
+        choices = self.alternatives.get(obligation(node), {})
+        ident = selection["run"], selection["node"]
+        require(ident in choices, "Unknown witness alternative")
+        return choices[ident]
 
     def offer_method(self, key, link, rule):
         choices = self.method_choices.setdefault(key, set())
@@ -114,7 +136,7 @@ class Knowledge:
                 return
         self.methods[key] = (link, rule)
 
-    def load(self, archives, regressions, disputes, methods=(), pins=None, current=False):
+    def load(self, archives, regressions, disputes, methods=(), pins=None, current=False, attachment_bytes=None):
         from .replay import checked_findings
         from .tree import entries
         witnesses, rules = list(map(Path, archives)), list(map(Path, methods))
@@ -123,7 +145,8 @@ class Knowledge:
         failed_alternatives = set()
         for path in dict.fromkeys(witnesses + rules):
             evidence = {}
-            record, inventory = checked_findings(path, evidence=evidence, current=current or path in pins)
+            record, inventory = checked_findings(path, evidence=evidence, current=current or path in pins,
+                                                 attachment_bytes=attachment_bytes)
             source = fingerprint(record)
             if path in pins:
                 require(source == pins[path], "Memory archive changed")
@@ -165,7 +188,7 @@ class Knowledge:
                 del self.methods[target]
         self.screen()
         for path in regressions:
-            rows = json.loads(Path(path).read_text(encoding="utf-8"))
+            rows = loads(Path(path).read_text(encoding="utf-8"))
             require(type(rows) is list, "Expected a regression list")
             for case in rows:
                 require(type(case) is dict and set(case) == {"target", "id", "answer", "reason", "node"}

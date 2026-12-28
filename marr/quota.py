@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 import time
 
+from .wire import loads
 from . import __version__
 from .config import Exhausted
 from .kernel import require
@@ -50,7 +51,7 @@ def save_claude(status, path, now):
 
 
 def read_claude(path, now, since=0, last=None):
-    record = json.loads(path.read_text(encoding="utf-8"))
+    record = loads(path.read_text(encoding="utf-8"))
     if last and record["at"] <= last[0] and now - 300 <= last[0] <= now and since <= last[0]:
         return last[1]
     if not max(now - 300, since) <= record["at"] <= now:
@@ -59,7 +60,7 @@ def read_claude(path, now, since=0, last=None):
             if name in ("five_hour", "seven_day")}
 
 
-async def codex_read():
+async def codex_read(*, account=False):
     """Perform the app-server handshake without requesting a thread, turn or credential."""
     with TemporaryDirectory() as cwd:
         proc = await asyncio.create_subprocess_exec(
@@ -76,15 +77,18 @@ async def codex_read():
                 line = await proc.stdout.readline()
                 if not line:
                     raise Exhausted("Codex app-server unavailable. Check sign-in and writable CLI state.")
-                reply = json.loads(line)
+                reply = loads(line)
                 if reply.get("id") == seq:
                     if "result" not in reply:
-                        raise Exhausted("Codex did not report subscription limits")
+                        raise Exhausted("Codex account status unavailable" if account else "Codex did not report subscription limits")
                     return reply["result"]
 
         try:
             await exchange(1, "initialize", {"clientInfo": {"name": "marr", "version": __version__}})
             await exchange(None, "initialized", {})
+            if account:
+                status = await exchange(2, "account/read", {"refreshToken": False})
+                return (status.get("account") or {}).get("type")
             return codex_windows(await exchange(2, "account/rateLimits/read", {}))
         finally:
             proc.stdin.close()

@@ -27,7 +27,7 @@ class WideCheck(unittest.TestCase):
 
     def test_no_grammar_or_label_bypass(self):
         for spec in (rule("answer ** 2 == 49"), rule("unknown(answer)"),
-                     dict(rule("answer < 8"), predicate=" or ".join(["answer > 0"] * 250))):
+                     dict(rule("answer < 8"), predicate=" or ".join(["answer > 0"] * 250 + ["evil(answer)"]))):
             with self.assertRaises(Invalid):
                 check_spec(spec, 0)
 

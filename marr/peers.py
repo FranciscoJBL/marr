@@ -59,7 +59,7 @@ class Peers:
 
     def expand(self, parent, request, nodes):
         """Normalize an explicit link to an ordinary edge, preserving the original scope."""
-        require(set(request) == {"id", "why"}, "Link existing work with only id and why")
+        require(set(request) - {"optional"} == {"id", "why"}, "Link existing work with id, why and optional")
         key = request["id"]
         require(type(key) is str and key in nodes, "Unknown problem ID")
         require(not parent["level"] and not nodes[key]["level"],
@@ -67,4 +67,4 @@ class Peers:
         require(self.scopes[key] == self.scopes[parent["id"]], "Link requires the same input data")
         require(key not in parent["dependencies"], "Already a dependency. Read its result by ID.")
         goal = nodes[key]["goal"]
-        return {k: v for k, v in goal.items() if k != "data"} | {"why": request["why"]}
+        return {k: v for k, v in goal.items() if k != "data"} | {k: v for k, v in request.items() if k != "id"}

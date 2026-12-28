@@ -45,6 +45,11 @@ class Prediction(Machine):
         expr, left = n.left, self.visit(n.left, e)
         for op, right in zip(n.ops, n.comparators):
             value = self.visit(right, e)
+            if isinstance(op, (ast.In, ast.NotIn)):
+                if not self.compare(op, left, value):
+                    return False
+                expr, left = right, value
+                continue
             a, b = self.operand(expr, left, value), self.operand(right, value, left)
             if type(a) is not type(b):
                 require(isinstance(op, (ast.Eq, ast.NotEq)) and {type(a), type(b)} == {bool, int}
@@ -60,6 +65,10 @@ class Prediction(Machine):
 def evaluate(check, node):
     machine = Machine() if check["format"] == "Prediction" else Prediction()
     try:
+        if check["format"] in ("Prediction", "Prediction v2"):
+            # Versions 1 and 2 evaluated the unsplit expression with the old syntax budget.
+            tree = ast.parse("(\n" + check["predicate"] + "\n)", mode="eval")
+            require(sum(1 for _ in ast.walk(tree)) <= 1200, "Too many predicate nodes")
         passed = validation.evaluate(machine, 0, check, node["goal"]["data"], scalar(node["answer"]))
         outcome = "test_passed" if passed else "test_failed"
         reason = "Valid certificate" if passed else machine.failure
@@ -73,23 +82,59 @@ def evaluate(check, node):
 
 
 def propose(engine, parent, reply):
-    """Only attach after the entire proposal passes the usual graph and predicate checks."""
-    require(set(reply) == {"hypothesis", "test", "check"},
-            "Send a hypothesis, a test problem and its prediction check as one separate decision")
-    claim = text(reply["hypothesis"], "hypothesis")
-    check = prediction(reply["check"])
-    request = reply["test"]
-    require("problem" in request and "success" in request and "id" not in request and "purpose" not in request,
-            "Give the test its own problem and success criterion")
-    # Do not prime the investigator with the parent's preferred outcome.
-    edge = {"why": "Measure this prerequisite independently. Either result informs the parent.", **request}
-    key, = engine.attach(parent, [edge])
-    child = engine.nodes[key]
-    timing = "exploratory" if "candidate" in child or child["attempts"] or "reuse" in child else "prior"
-    parent["hypotheses"].append(dict(hypothesis=claim, test=request["problem"], subject=key,
-                                     check=check, timing=timing))
+    """Commit a batch before any measurement can start. Existing results are exploratory."""
+    from . import graph
+    from .decisions import signature
+
+    tests = reply["predictions"] if set(reply) == {"predictions"} else [reply]
+    require(type(tests) is list and tests, "Give a nonempty predictions list")
+    pending, prepared = [], {}
+    neutral = "Measure this prerequisite independently. Either result informs the parent."
+    for item in tests:
+        require(type(item) is dict and set(item) == {"hypothesis", "test", "check"},
+                "Send a hypothesis, a test problem and its prediction check as one separate decision")
+        claim = text(item["hypothesis"], "hypothesis")
+        check = prediction(item["check"])
+        request = item["test"]
+        require(type(request) is dict and "purpose" not in request and "optional" not in request,
+                "Give the test its own problem and success criterion or an ordinary ID")
+        mode = request.get("mode")
+        require(mode in (None, "blind", "open"), "Choose blind or open measurement")
+        edge = {k: v for k, v in request.items() if k not in ("mode", "why")}
+        edge["why"] = neutral if mode != "open" else request.get("why", neutral)
+        if "id" in edge and type(edge["id"]) is str and edge["id"] in parent["dependencies"]:
+            require(set(edge) == {"id", "why"}, "Link with an ID alone")
+            child = engine.nodes[edge["id"]]
+            require(not child["level"], "Link an ordinary measurement")
+            identity = signature(child)
+        else:
+            batch = graph.plan(engine, parent, [edge])
+            identity, = batch
+            child = engine.nodes.get(engine.ids.get(identity))
+            prepared.setdefault(identity, batch[identity])
+        if child:
+            actual = "blind" if child.get("blind") else "open"
+            require(mode in (None, actual), "Cannot change the isolation of an existing measurement")
+            mode = actual
+        pending.append((identity, claim, check, mode or "blind"))
+    modes = {}
+    for identity, _, _, mode in pending:
+        require(modes.setdefault(identity, mode) == mode, "Choose one mode per measurement")
+    if prepared:
+        graph.commit(engine, parent, prepared)
+    for identity, claim, check, mode in pending:
+        key = engine.ids[identity]
+        child = engine.nodes[key]
+        child["blind"] = mode == "blind"
+        parent["dependencies"][key].pop("optional", None)
+        observed = ("candidate" in child or child["attempts"] or "reuse" in child
+                    or child["status"] in ("known", "dead_end"))
+        parent["hypotheses"].append(dict(hypothesis=claim, test=child["goal"]["problem"], subject=key,
+                                         check=check, timing="exploratory" if observed else "prior",
+                                         mode=mode, before_attempt=len(child["attempts"]),
+                                         prior_evidence=bool(observed), round=engine.number))
+        engine.remember(parent, "hypothesis", f"Test on {key} · {claim}")
     parent["needs_revision"] = True
-    engine.remember(parent, "hypothesis", f"Test on {key} · {claim}")
 
 
 def direct_observation(item, node):
@@ -132,6 +177,15 @@ def inspect(parent, nodes):
             require(key in parent["dependencies"], "Detached hypothesis")
             child = nodes[key]
             require(not child["level"] and item["test"] == child["goal"]["problem"], "Changed test or check")
+            if "mode" in item:
+                require(item["mode"] in ("blind", "open") and
+                        (item["mode"] != "blind" or child.get("blind")) and
+                        type(item.get("before_attempt")) is int and
+                        0 <= item["before_attempt"] <= len(child["attempts"]) and
+                        type(item.get("prior_evidence")) is bool and
+                        (item["prior_evidence"] or not item["before_attempt"]) and
+                        item["timing"] == ("exploratory" if item["prior_evidence"] else "prior"),
+                        "Changed prediction timing or isolation")
             expected = observation(item, child)
         else:
             expected = direct_observation(item, parent)

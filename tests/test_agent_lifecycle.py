@@ -263,8 +263,8 @@ class Lifecycle(unittest.TestCase):
         r = self.fixture([DESIGN, dict(**BLOCK, need=[change]), DESIGN, compute, check, compute, check])
         self.assertEqual([c["id"] for c in self.inputs], ["R", "R", "P1", "P1", "P1", "R", "R"])
         why = self.inputs[3]["requests"][0]["why"]
-        self.assertIn(BLOCK["dead_end"], why)
-        self.assertIn(change["why"], why)
+        self.assertEqual(self.inputs[3]["requests"][0]["obstacle"], BLOCK["dead_end"])
+        self.assertEqual(change["why"], why)
         self.assertEqual(self.inputs[5]["dependencies"][0]["why"], why)
         self.assertEqual(self.inputs[5]["dependencies"][0]["answer"], 8)
         self.assertNotIn("why", self.inputs[6]["dependencies"][0])
@@ -288,7 +288,8 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(audit(self.out)["stop"], "token_admission")
         first, self.out = self.out, self.base / "next"
         self.fixture([DESIGN, compute, check, compute, check], resume=first)
-        self.assertIn(BLOCK["dead_end"], self.inputs[1]["requests"][0]["why"])
+        self.assertEqual(BLOCK["dead_end"], self.inputs[1]["requests"][0]["obstacle"])
+        self.assertEqual(change["why"], self.inputs[1]["requests"][0]["why"])
         self.assertEqual(audit(self.out, QUESTION)["all_round_tokens"], 10300)
 
     def test_stop_needs_a_missing_resource_and_is_never_a_negative_answer(self):

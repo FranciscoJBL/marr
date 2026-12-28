@@ -1,14 +1,28 @@
 """Run a single CLI role with the user's own subscription and no API key fallback."""
 
-import json
+import asyncio
 import os
 import subprocess
 from tempfile import TemporaryDirectory
 import time
 
-from .chat import BadResponse, Chat, decode_reply
+from .chat import BadResponse, Chat, TransportError, decode_reply
 from .config import Exhausted
-from .quota import Allowance, snapshot, window
+from .quota import Allowance, codex_read, snapshot, window
+from .wire import loads
+
+
+def failure(provider, raw):
+    # Classify only known transport signals. Never echo an upstream message or prompt.
+    message = raw.lower()
+    for hints, cause in (
+            (("invalid prompt", "usage policy"), "provider refused the request"),
+            (("unauthorized", "authentication failed"), "authentication failed"),
+            (("rate limit", "quota exceeded"), "rate limit"),
+            (("connection reset", "connection refused", "stream disconnected"), "connection failed")):
+        if any(hint in message for hint in hints):
+            return f"{provider} CLI: {cause}"
+    return f"{provider} CLI exited unsuccessfully"
 
 
 def cli(args, cwd, timeout, prompt=""):
@@ -16,9 +30,17 @@ def cli(args, cwd, timeout, prompt=""):
         proc = subprocess.run(args, cwd=cwd, input=prompt.encode(), capture_output=True,
                               timeout=timeout, check=True)
         return proc.stdout.decode("utf-8")
-    except (OSError, UnicodeError, subprocess.SubprocessError):
-        # Neither stderr nor the prompt belongs in the public diagnostics.
-        raise RuntimeError(f"{args[0]} CLI failed or timed out. Check installation and subscription login.") from None
+    except subprocess.TimeoutExpired:
+        raise TransportError(f"{args[0]} CLI timed out. Usage unconfirmed.") from None
+    except subprocess.CalledProcessError as exc:
+        if (args[0] == "codex" and "exec" in args) or (args[0] == "claude" and "-p" in args):
+            return (exc.stdout or b"").decode("utf-8", "replace"), failure(
+                args[0], ((exc.stdout or b"") + (exc.stderr or b"")).decode("utf-8", "replace"))
+        raise TransportError("CLI status check failed") from None
+    except UnicodeError:
+        raise TransportError("Invalid CLI transport encoding. Usage unconfirmed.") from None
+    except OSError:
+        raise TransportError(f"{args[0]} CLI could not start") from None
 
 
 def authenticate(provider, cwd):
@@ -26,11 +48,20 @@ def authenticate(provider, cwd):
         if any(os.environ.get(k) for k in ("CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL")):
             raise Exhausted("Unset API credentials and endpoint overrides for a Codex plan run")
         try:
+            mode = asyncio.run(asyncio.wait_for(codex_read(account=True), 12))
+        except (OSError, Exhausted, ValueError, TypeError, AttributeError, KeyError):
+            # Older Codex builds do not implement account/read.
+            pass
+        else:
+            if mode != "chatgpt":
+                raise Exhausted("Codex requires a ChatGPT login")
+            return
+        try:
             status = subprocess.run(["codex", "login", "status"], cwd=cwd, capture_output=True,
                                     timeout=12, check=True)
         except (OSError, subprocess.SubprocessError):
             raise Exhausted("Check Codex installation and ChatGPT login") from None
-        if b"logged in using chatgpt" not in (status.stdout + status.stderr).lower():
+        if b"logged in using chatgpt" not in (status.stdout + b"\n" + status.stderr).lower().splitlines():
             raise Exhausted("Codex requires a ChatGPT login")
     else:
         if any(os.environ.get(k) for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
@@ -38,7 +69,7 @@ def authenticate(provider, cwd):
                                            "CLAUDE_CODE_USE_FOUNDRY")):
             raise Exhausted("Unset API credentials and endpoint overrides for a Claude plan run")
         try:
-            auth = json.loads(cli(["claude", "auth", "status"], cwd, 12))
+            auth = loads(cli(["claude", "auth", "status"], cwd, 12))
             if auth.get("loggedIn") is True and auth.get("authMethod") == "claude.ai":
                 return
         except (ValueError, RuntimeError, AttributeError):
@@ -86,7 +117,7 @@ def decode(provider, stream):
     for line in stream.splitlines():
         if not line.strip():
             continue
-        event = json.loads(line)
+        event = loads(line)
         kind = event.get("type")
         if provider == "codex":
             if kind == "item.completed" and event["item"]["type"] == "agent_message":
@@ -96,6 +127,8 @@ def decode(provider, stream):
                     raise ValueError("Unexpected extra turn")
                 usage = tokens(event["usage"], provider)
         elif kind == "result":
+            if usage is not None:
+                raise ValueError("Ambiguous Claude result events")
             usage = tokens(event["usage"], provider)
             if not event.get("is_error"):
                 output = event.get("result")
@@ -115,6 +148,9 @@ class Plan:
 
     def __init__(self, cfg):
         self.timeout = cfg["limits"]["request_seconds"]
+        if cfg["limits"]["max_output_tokens"] is not None:
+            raise ValueError("max_output_tokens cannot be enforced by a subscription CLI. "
+                             "Remove this setting or select a provider with native output controls.")
         self.output = 1  # CLI exposes no output reservation. Settle its actual usage.
         self.budget = Allowance(cfg["plan_budget"].get("percent"))
         self.last_claude = None
@@ -142,10 +178,15 @@ class Plan:
         started = time.time()
         with TemporaryDirectory() as cwd:
             raw = cli(command(model), cwd, self.timeout, prompt)
+        raw, error = raw if isinstance(raw, tuple) else (raw, None)
         try:
             output, usage, updates = decode(provider, raw)
         except (ValueError, KeyError, AttributeError, TypeError, OverflowError):
-            raise BadResponse("Invalid CLI response or usage data") from None
+            raise TransportError(error or "Invalid CLI response or usage data") from None
+        if not error and output is None:
+            error = f"{provider} CLI returned no successful result"
+        if error:
+            return {"provider_error": error, "usage": usage, "updates": updates, "started": started}
         return {"text": output, "usage": usage, "updates": updates, "started": started}
 
     def settle(self, row, envelope, node):
@@ -170,6 +211,8 @@ class Plan:
 
     @staticmethod
     def parse(envelope):
+        if envelope.get("provider_error"):
+            raise TransportError(envelope["provider_error"])
         try:
             return decode_reply(envelope["text"])
         except (TypeError, ValueError):

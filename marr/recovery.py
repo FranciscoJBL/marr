@@ -1,7 +1,6 @@
 """Rebuild the worklist from a checked archive under fresh authorization."""
 
-import json
-
+from .replay import read_report
 from . import archive
 from .checkpoints import source as resume_source
 from .decisions import signature
@@ -11,18 +10,21 @@ from .regressions import check_accepted
 
 def restore(engine, source):
     path = resume_source(engine.resume)
-    old = json.loads((path / "report.json").read_text(encoding="utf-8"))
+    old = read_report(path)
     require(old["version"] == 5 and old["status"] in ("paused", "dead_end")
             and encode(old["root"]["goal"]) == encode(source), "Resume needs the same unfinished problem")
-    engine.blobs, proofs = archive.inspect(old, path)
+    engine.blobs, proofs = archive.inspect(old, path, attachment_bytes=engine.attachments.limit)
     engine.nodes = old["problems"]
     engine.serial = old["serial"]
     engine.web.offset = sum(r["usage"].get("web_searches", 0) for r in [*old["previous"], old])
+    engine.web.round = len(old["previous"]) + 2
     engine.knowledge.imports.extend(old.get("imports", []))
     engine.previous = [*old["previous"], {"digest": old["digest"], "usage": old["usage"],
                                          "status": old["status"], "settings": old["settings"]}]
     if "interrupted" in old:
         engine.previous[-1]["interrupted"] = old["interrupted"]
+    if "stop_codes" in old:
+        engine.previous[-1]["stop_codes"] = old["stop_codes"]
     for case in old["regressions"]:
         engine.knowledge.negatives.setdefault(case["id"], case)
     for key, n in sorted(engine.nodes.items(), key=lambda kv: kv[1]["depth"]):

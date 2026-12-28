@@ -18,7 +18,7 @@ def check(kind, data, answer, *, calibrate=False):
     method = dict(kind=kind, format="witness")
     payload = dict(level=0, data=data, contract=method, answer=answer)
     if calibrate:
-        cases = [dict(data=data, answer=a, expected=flag) for a, flag in [(answer, True), ("wrong", False)]]
+        cases = [dict(data=data, answer=a, expected=flag) for a, flag in [(answer, True), (dict(answer, p=[1, 2]), False)]]
         payload.update(level=1, contract=dict(kind="calibration", format="cases", cases=cases), answer=method)
     code = Compiler().build(payload)
     return Verifier().check(payload, code)

@@ -52,7 +52,7 @@ class AnswerSchema(unittest.TestCase):
         self.assertTrue(check(TASK, RULE, INCORRECT)[1].startswith("Failed clause:"))
 
     def test_malformed_schema_and_override(self):
-        for shape in ("number", [], {"rows": [None]}, 2, {"nested": "bool"}):
+        for shape in ("number", [], {"rows": [None]}, 2, {"nested": "boolean"}):
             with self.subTest(shape=shape), self.assertRaises(Invalid):
                 goal(dict(TASK, answer_schema=shape))
         with self.assertRaisesRegex(Invalid, "Cannot replace"):

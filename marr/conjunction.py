@@ -1,38 +1,30 @@
-"""Evaluate a wide conjunction in order with the existing interpreter and one step counter."""
+"""Ordered evaluation of wide boolean predicates with the shared interpreter."""
 
 import ast
 
 if __package__:
-    from .kernel import contract, require
+    from .kernel import parse, require
     from .validation import METHODS
-
-
-def parts(spec):
-    require(set(spec) == {"kind", "format", "predicate"}, "Unexpected conjunction fields")
-    source = spec["predicate"]
-    require(type(source) is str and len(source) <= 8192, "Missing or oversized predicate")
-    tree = ast.parse("(\n" + source + "\n)", mode="eval").body
-    require(isinstance(tree, ast.BoolOp) and isinstance(tree.op, ast.And), "Expected a conjunction")
-    for term in tree.values:
-        yield dict(kind="python", format=spec["format"], predicate=ast.unparse(term))
 
 
 class Conjunction:
     @staticmethod
     def validate(spec):
-        # Check all syntax, including clauses short-circuited at evaluation time.
-        for part in parts(spec):
-            contract(part, 0)
+        require(set(spec) == {"kind", "format", "predicate"}, "Unexpected boolean rule fields")
+        tree = parse(spec["predicate"])
+        operator_type = ast.And if spec["kind"] == "conjunction" else ast.Or
+        require(isinstance(tree, ast.BoolOp) and isinstance(tree.op, operator_type),
+                "Expected a " + spec["kind"])
 
     @staticmethod
     def check(machine, spec, data, answer):
-        return all(machine.check(0, part, data, answer) for part in parts(spec))
+        return machine.expression(spec, data, answer)
 
 
-METHODS["conjunction"] = Conjunction
+METHODS["conjunction"] = METHODS["disjunction"] = Conjunction
 
 
 def uses_conjunction(spec, level):
     if not level:
-        return spec["kind"] == "conjunction"
+        return spec["kind"] in ("conjunction", "disjunction")
     return level >= 2 and any(uses_conjunction(c["answer"], level-2) for c in spec["cases"])
