@@ -26,6 +26,16 @@ Identify the goal and an observable success criterion. Ask only for missing info
 - For Codex and Claude Code use the authorized token allowance. Preserve any explicit account restriction with `--plan-percent` and inspect `marr quota` if needed. Never assume a missing reading is zero or switch billing routes.
 - Gemini CLI can coordinate local work or use an approved configured endpoint. Do not assume a Gemini subscription pays for model API calls.
 
+## Show progress on every run
+
+Deliver a clickable progress link at launch, including quiet runs and each new round. Do not wait for completion. Keep the user in the loop if startup fails.
+
+- Locally, relay the monitor URI from stderr as a link. Use the private link from `marr watch RUN_DIR` when running a separate viewer.
+- In Codex Cloud, inspect `cloud_environment.environment_status` for an available owner-authenticated HTTP portal. Use its exact URL and port. Set `CODEX_PREVIEW_HOST` to its hostname for both commands. Start `marr watch RUN_DIR --preview --port PORT` **before** research, through the Cloud preview launcher when available. Use the Cloud runtime skill and its restart-on-wake instructions. Check the listener and response for this run, then share the authenticated link. Keep the viewer separate from the research process so waking the computer never repeats model calls. Leave other services alone. Never invent a URL, expose a raw file server or make the run public.
+- If a private route is unavailable, give the local monitor link and explain the limitation. Never present a remote loopback address as a hosted URL. See docs/observability.md for commands.
+
+At completion link the solved PDF and web report alongside the monitor. Describe only recorded actions, messages and outcomes. Distinguish a recorded replay from live work. Never publish private journals or claim access to internal reasoning.
+
 ## Run and verify
 
 Use a fresh output directory. Replace placeholders with authorized inputs. Show the question, provider and ceiling before dispatch. Leave unrequested technical parameters to the orchestrator.

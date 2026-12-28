@@ -19,6 +19,7 @@ def resource(name):
 
 # Only the unmodified, previously shipped instructions may be upgraded in place.
 PRIOR_SKILLS = {
+    "14430538ec8f0993d677004746c2b4c0183ea47dfc1558e45518a4ab83e0dbd2",
     "45397108b995b5b48305b97b21c69f399a9b1763f9193b126a7134a95d33e4c0",
     "2de6f17bb0ce1d6112d8eed91edc1f67ea4c9a25fc75d1e61b0541ac2687c52c",
 }
