@@ -114,6 +114,14 @@ class Windows(unittest.TestCase):
         with self.assertRaises(Exhausted):
             plan.admit("codex")
 
+    def test_tokens_are_the_only_default_budget_for_subscription_research(self):
+        cfg = config({k: v for k, v in PLAN.items() if k != "plan_budget"})
+        self.assertEqual(cfg["plan_budget"], {"tokens_only": True})
+        self.assertIsNone(Plan(cfg).budget.limit)
+        self.assertIsNone(cfg["limits"]["request_seconds"])
+        self.assertIsNone(cfg["limits"]["max_output_tokens"])
+        self.assertEqual(Plan(config(PLAN)).budget.limit, 2)
+
     def test_token_only_requires_explicit_bound_and_keeps_usage_unknown(self):
         with self.assertRaisesRegex(Invalid, "max_tokens"):
             config({**PLAN, "plan_budget": {"tokens_only": True}, "limits": {"max_agents": 3}})
@@ -200,4 +208,4 @@ class FirstRun(unittest.TestCase):
                                    "--success", "No role dispatch", "--provider", provider],
                                   input=b"", cwd=ROOT, capture_output=True)
             self.assertEqual(proc.returncode, 6)
-            self.assertIn(b"--plan-percent", proc.stderr)
+            self.assertIn(b"--max-tokens", proc.stderr)

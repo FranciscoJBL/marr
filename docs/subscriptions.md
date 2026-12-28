@@ -1,6 +1,6 @@
 # Subscription budgets
 
-A round needs an explicit shared token threshold. Subscription runs also require either a percentage-point allowance or explicit permission to work without percentage readings. No API fallback or automatic increase is allowed.
+An explicit shared token allowance is the only default research budget. Use a percentage guard only when the account owner requests it. No API fallback or automatic increase is allowed. The quota setup below is optional for token-only runs.
 
 ## First use
 
@@ -9,7 +9,7 @@ Install and sign in with your provider's CLI. Keep extra usage disabled if you n
 `marr run` prompts for missing values in an interactive terminal. In scripts pass the full configuration. This zero-authority example pauses before dispatch with exit 5.
 
 ```sh
-marr run --goal "Find a minimum cover" --success "Prove minimality" --provider codex --plan-percent 0 --max-tokens 0
+marr run --goal "Find a minimum cover" --success "Prove minimality" --provider codex --max-tokens 0
 ```
 
 ### Codex
@@ -41,10 +41,10 @@ With approved allowances, run one of the following using a new output directory.
 
 ```sh
 marr run problem.json --provider codex --plan-percent "$POINTS" --max-tokens "$TOKENS" --out runs/one
-marr run problem.json --provider claude --tokens-only --max-tokens "$TOKENS" --out runs/two
+marr run problem.json --provider claude --max-tokens "$TOKENS" --out runs/two
 ```
 
-The second option explicitly permits unknown subscription consumption. For a private plan configuration use `backend` set to `plan`, `models` such as `["codex","claude"]`, optional mappings in `roles`, `limits.max_tokens` and `plan_budget` with either `percent` or `tokens_only`. Pin model IDs with `codex:MODEL` or `claude:MODEL` when requiring model separation. See [configuration](protocol.md#configuration).
+The second command uses the default token-only mode. Quota readings may be unavailable. For a private plan configuration use `backend` set to `plan`, `models` such as `["codex","claude"]`, optional mappings in `roles`, `limits.max_tokens` and optional `plan_budget` with either `percent` or `tokens_only`. Pin model IDs with `codex:MODEL` or `claude:MODEL` when requiring model separation. See [configuration](protocol.md#configuration).
 
 When tokens run out the current reply is retained. An interactive run can ask you to authorize a new round with an additional token amount and a fresh allowance under the same plan policy. Press Enter to stay paused. Otherwise use `--resume RESULTS` with a newly authorized budget. Inspect uncertain usage before continuing. Each round records previous usage separately.
 

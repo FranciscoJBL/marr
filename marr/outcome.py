@@ -7,6 +7,7 @@ from pathlib import Path
 from .archive import inspect
 from .checkpoints import active, source
 from .config import goal
+from .design import brief as design_brief
 from .kernel import encode, require
 from .meter import measurements, tickets
 
@@ -72,11 +73,17 @@ def audit(directory, expected=None):
                   all_round_tokens=sum(total) if None not in total else None,
                   repairs=usage["repairs"], redirects=sum(not row["accept"] for row in root.get("stop_reviews", [])),
                   report=str(path / "report.html"))
+    if root.get("designs"):
+        result.update(design_count=len(root["designs"]))
+        if root.get("origin") == "validator":
+            result.update(design=design_brief(root))
     if category == "reviewed_blocker":
         result["missing"] = root["stop_reviews"][-1]["missing"]
     if status == "solved":
         last = root["attempts"][-1]
         result.update(answer=root["answer"], basis=root["origin"], negative_control="negative_control" in last,
+                      validation_scope=last.get("validation_scope", "witness"),
+                      positive_control=last.get("positive_passed"),
                       assumptions=sorted({term for n in report["problems"].values() if n["status"] == "solved"
                                           for term in n["candidate"]["assumptions"]}))
     if "subscription" in usage:

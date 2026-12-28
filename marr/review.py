@@ -1,16 +1,46 @@
 """Turn candidates into certificates and bind independent reviews to the evidence."""
 
-from .assurance import control
-from .decisions import binding, premises, proof, scalar, text
+from .assurance import assess_controls
+from .coordination import fingerprint
+from .decisions import binding, premises, proof, text
+from .design import discrepancy
 from .evidence import assess_review
-from .kernel import encode, require, verify
+from .inquiry import direct_observation
+from .kernel import encode, require
 from .proof import Compiler, Verifier, digest, proof_path
-from .regressions import challenges
+from .regressions import InadequateMethod, challenges
+
+
+def withdraw(engine, n, gap="The prior test was insufficient."):
+    """Retain the witness and archive the replaceable check for the next decision."""
+    if n["origin"] == "input":
+        return
+    rejected = n.pop("contract")
+    if n["origin"] == "dependency":
+        n["method_failed"] = True
+    if n["origin"] != "validator":
+        ref = engine.store(n, encode({"contract": rejected}).encode())
+    if engine.validation_first:
+        # A fresh design must not inherit the old answer, its evidence or a raw repair packet.
+        n.pop("extra", None)
+        n["gap"] = gap + " Seek a different discriminator or a prerequisite."
+    elif n["origin"] != "validator":
+        n["extra"] = {"rejected_id": ref}
+    n.pop("origin")
+    n.pop("method_source", None)
 
 
 def validate(engine, n):
-    n["disputes"] = challenges(n, engine.knowledge.cases(n), engine.blobs,
-                                 engine.cfg["limits"]["verify_seconds"], engine.knowledge.disputed)
+    try:
+        n["disputes"] = challenges(n, engine.knowledge.cases(n), engine.blobs,
+                                   engine.cfg["limits"]["verify_seconds"], engine.knowledge.disputed)
+    except InadequateMethod:
+        if not engine.validation_first or n["origin"] == "input":
+            raise
+        n["needs_revision"] = True
+        withdraw(engine, n, "The check did not reject a recorded negative.")
+        engine.remember(n, "method", n["gap"])
+        return
     payload = proof(n, n["candidate"], engine.blobs)
     code = Compiler().build(payload)
     ok, reason = Verifier().check(payload, code, engine.cfg["limits"]["verify_seconds"])
@@ -21,6 +51,8 @@ def validate(engine, n):
     a = dict(by=n["author"], passed=ok, reason=reason, sha256=digest(code), file=path,
              contract=n["contract"], candidate=n["candidate"],
              dependencies=sorted(k for k in n["dependencies"] if engine.nodes[k]["status"] == "solved"))
+    if n["origin"] == "validator":
+        a["design"] = fingerprint(n["designs"][-1])
     if "reuse" in n:
         a["source"] = n["reuse"]
     if a["dependencies"]:
@@ -31,6 +63,11 @@ def validate(engine, n):
         n["status"] = "verifying"
     else:
         n["needs_revision"] = True
+        if reason in ("Invalid: Evaluation budget exhausted", "Certificate verification timed out"):
+            withdraw(engine, n, "The check exceeded the interpreter budget.")
+            detail = ("The input check stays pinned." if "contract" in n else
+                      "Supply a cheaper equivalent check or request validation.")
+            engine.remember(n, "method", "Check inconclusive. Candidate retained. " + detail)
 
 
 def review(engine, n, reply):
@@ -54,8 +91,10 @@ def review(engine, n, reply):
         payload = proof(n, example, engine.blobs)
         ok, _ = Verifier().check(payload, Compiler().build(payload))
         require(ok, "Provide an actual false positive or omit counterexample")
-    if engine.agentic and n["id"] == "R" and reply["accept"]:
-        a["negative_control"] = control(n, a, reply, engine.blobs, engine.cfg["limits"]["verify_seconds"])
+    require(not {"validation_scope", "positive_passed"} & reply.keys(), "The engine determines validation scope")
+    if reply["accept"]:
+        a.update(assess_controls(n, a, reply, engine.blobs, engine.cfg["limits"]["verify_seconds"],
+                                 engine.agentic and n["id"] == "R"))
     if a["dependencies"] and "premises" not in a:
         # A pending review may have been resumed from an original format 5 archive.
         a["premises"] = premises(engine.nodes, a["dependencies"])
@@ -65,18 +104,14 @@ def review(engine, n, reply):
     if reply["accept"]:
         n.update(status="solved", answer=a["candidate"]["answer"])
         for item in n["hypotheses"]:
-            if "check" in item:
-                prediction = verify(dict(level=0, contract=item["check"], data=n["goal"]["data"], answer=scalar(n["answer"])))
-                item["outcome"] = ("test_passed" if prediction["accepted"] else "test_failed"
-                                   if prediction["reason"].startswith("Failed clause:") else "inconclusive")
+            if "subject" not in item:
+                item.update(direct_observation(item, n))
     else:
         n.update(status="investigating", needs_revision=True)
-        if "counterexample" in reply:
+        # An evidence error must not blacklist the correct answer with repaired support.
+        wrong = "counterexample" in reply and encode(reply["counterexample"]) != encode(n["candidate"]["answer"])
+        if wrong:
             engine.knowledge.record(n, reply["counterexample"], reason)
-        if n.get("origin") == "dependency":
-            n["method_failed"] = True
-        if n.get("origin") != "input" and reply.get("invalid_method") is True:
-            rejected = encode({"contract": n.pop("contract")}).encode()
-            n["extra"] = {"rejected_id": engine.store(n, rejected)}
-            n.pop("origin")
-            n.pop("method_source", None)
+            withdraw(engine, n, discrepancy(n, reply["counterexample"]))
+        elif reply.get("invalid_method") is True:
+            withdraw(engine, n)

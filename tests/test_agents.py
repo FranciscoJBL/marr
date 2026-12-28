@@ -21,11 +21,11 @@ QUESTION = json.loads((CENSUS / "problem.json").read_text())
 
 
 class AgentPolicy(unittest.TestCase):
-    def test_only_researcher_and_verifier_receive_models(self):
+    def test_only_research_roles_receive_models(self):
         models = ["one", "two"]
         cfg = config(dict(backend="chat", models=models, roles={"verifier": "two"},
                           limits={"max_tokens": 0}, distinct_reviewer_model=True))
-        self.assertEqual(cfg["roles"], {"researcher": "one", "verifier": "two"})
+        self.assertEqual(cfg["roles"], {"researcher": "one", "validator": "one", "verifier": "two"})
         with self.assertRaisesRegex(Invalid, "distinct"):
             config({**cfg, "roles": {}})
         for role in ("director", "planner", "builder", "reviewer", "adversary", "hypothesizer"):

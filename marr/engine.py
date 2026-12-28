@@ -5,23 +5,23 @@ import copy
 from pathlib import Path
 import time
 
-from . import archive, graph
+from . import archive, design, graph, inquiry
 from .artifacts import Attachments
 from .assurance import challenge
 from .chat import BadResponse
 from .checkpoints import Snapshots, writing
 from .config import Exhausted, config, goal
 from .coordination import Knowledge, fingerprint, obligation
-from .decisions import check_spec, parse_candidate, text
+from .decisions import check_proposal, check_spec, parse_candidate, text
 from .delivery import page
 from .evidence import Discovery
 from .kernel import Invalid, encode, require
 from .memory import selection
-from .observe import Monitor, clean
+from .observe import Monitor, USAGE, clean
 from .peers import Peers
 from .proof import digest
 from .recovery import restore
-from .review import review, validate
+from .review import review, validate, withdraw
 from .scheduler import schedule
 from .rounds import Round
 
@@ -31,6 +31,8 @@ class RejectedContract(Invalid):
 
 
 class Research:
+    validation_first = True
+
     def __init__(self, settings=None, agents=None, output=None, progress=None, *,
                  resume=None, reuse=(), reuse_methods=(), regressions=(), dispute=(), memory=None, peer_hints=True,
                  checkpoints=False):
@@ -40,6 +42,7 @@ class Research:
         self.cfg = config({} if settings is None else settings)
         self.round = Round(self.cfg, agents)
         self.agentic = self.round.remote or self.round.hosted
+        self.validation_first = self.agentic and self.validation_first
         self.out = Path(output) if output else None
         self.monitor = Monitor(self.out, "research", self.cfg.get("trace", "full"))
         self.progress, self.resume = progress, resume
@@ -77,6 +80,8 @@ class Research:
             dependencies=list(n["dependencies"]), hypotheses=n["hypotheses"], attempts=len(n["attempts"]),
             history=n["history"], files=[a["name"] for a in n["artifacts"]],
             method_source=n.get("method_source", n.get("origin")), answer=n.get("answer"), validation=n.get("contract"), evidence=n.get("literature"),
+            **({"design": design.brief(n)} if n.get("origin") == "validator" else {}),
+            **({"retrieval_design": n["retrieval_design"]} if "retrieval_design" in n else {}),
             unverified_candidate=n.get("candidate") if n["status"] != "solved" else None,
             started=n["started"], **{k: n[k] for k in ("api", "subscription", "reuse") if k in n}))
         if self.monitor.nodes.get(n["id"]) != update:
@@ -94,8 +99,8 @@ class Research:
     def add(self, spec, parent=None):
         return graph.add(self, spec, parent)
 
-    def attach(self, parent, requests):
-        return graph.attach(self, parent, requests)
+    def attach(self, parent, requests, *, obstacle=None):
+        return graph.attach(self, parent, requests, obstacle=obstacle)
 
     def resource(self, key, offset, length=None):
         require(type(key) is str and type(offset) is int and offset >= 0, "Expected ID and integer byte offset")
@@ -123,10 +128,27 @@ class Research:
         if n["level"]:
             ctx["target"] = n["target"]
             parent = self.nodes[n["parents"][0]]
-            if "candidate" in parent:
+            if not self.validation_first and "candidate" in parent:
                 ctx["target_candidate"] = self.evidence_view(parent["candidate"])
         if self.round.remote:
             ctx["remaining_tokens"] = max(0, self.round.ledger.available())
+        if "retrieval_design" in n and (role == "validator" or n["status"] == "literature"):
+            ctx["retrieval_design"] = n["retrieval_design"]
+        if role == "validator":
+            # Only the inputs and work requested for design cross this boundary.
+            ctx.update(stage="design", dependencies=[self.summary(self.nodes[k])
+                       for k in n.get("design_dependencies", [])])
+            if n.get("designs"):
+                ctx["previous_test"] = design.brief(n)
+            if n.get("gap"):
+                ctx["gap"] = n["gap"]
+            if self.web.provider != "off":
+                ctx["web"] = self.web.context({"searches": [n["searches"][i] for i in n.get("design_searches", [])]})
+            return {**ctx, **n.get("extra", {})}
+        if self.validation_first and "contract" in n:
+            ctx["committed"] = True
+            if n["origin"] == "validator":
+                ctx["design"] = design.brief(n)
         if "contract" in n:
             ctx["goal"] = {k: v for k, v in n["goal"].items() if k != "contract"}
             ctx["contract"] = n["contract"]
@@ -144,6 +166,8 @@ class Research:
                 ctx.update(phase="validation", validation=n["attempts"][-1]["reason"],
                            artifacts=n["artifacts"], references=n["references"])
         else:
+            if self.agentic:
+                ctx["stage"] = "measure" if n["parents"] else "choose"
             ctx.update(references=n["references"], recent=n["history"][-3:])
             if n["parents"]:
                 ctx["requests"] = [{"parent": k, "why": self.nodes[k]["dependencies"][n["id"]]["why"]}
@@ -151,7 +175,7 @@ class Research:
             if n["hypotheses"]:
                 ctx["hypothesis"] = n["hypotheses"][-1]
             if self.web.provider != "off":
-                ctx["web"] = {"remaining": self.web.limit-self.web.used, "results": n.get("searches", [])}
+                ctx["web"] = self.web.context(n)
         if n.get("disputes"):
             ctx["disputed_negatives"] = n["disputes"]
         if n.get("reuse"):
@@ -178,6 +202,9 @@ class Research:
         if n["level"]:
             try:
                 check_spec(c["answer"], n["level"] - 1)
+                if self.agentic and n["level"] == 1:
+                    check_proposal(c["answer"])
+                require("answer_schema" not in c["answer"], "Set answer_schema on the target, not a calibration answer")
             except (ValueError, SyntaxError) as exc:
                 raise Invalid(f"This dependency requires an executable contract in answer. {exc}") from exc
         c["evidence"] = self.store(n, encode(evidence).encode())
@@ -192,7 +219,12 @@ class Research:
             return
         if "contract" in n and rule == n["contract"]:
             return
-        n.update(contract=check_spec(rule, n["level"]), origin=origin)
+        if "answer_schema" in n["goal"] and type(rule) is dict and "answer_schema" in rule:
+            require(rule["answer_schema"] == n["goal"]["answer_schema"], "Cannot replace the problem answer_schema")
+        check_spec(rule, n["level"])
+        if self.agentic and not n["level"] and origin in ("validator", "proposed"):
+            check_proposal(rule)
+        n.update(contract=rule, origin=origin)
         if origin != "dependency":
             n.pop("method_source", None)
 
@@ -200,6 +232,7 @@ class Research:
         """Continue locally before requesting any more work."""
         if n["status"] != "investigating" or n.get("extra"):
             return
+        inquiry.observe(self, n)
         if "contract" not in n:
             for key in n["dependencies"]:
                 child = self.nodes[key]
@@ -226,16 +259,43 @@ class Research:
                         self.store(n, raw)
                 else:
                     self.candidate(n, dict(answer=value, evidence=link, assumptions=link["assumptions"]))
-        if "candidate" not in n or n.get("needs_revision"):
-            return
-        validate(self, n)
+        if "candidate" in n and not n.get("needs_revision"):
+            validate(self, n)
 
     async def process(self, n, role, reply, call, ctx):
         require(type(reply) is dict and len(encode(reply)) <= 512000,
                 "Return one JSON object up to 512000 encoded bytes. Use references for large evidence.")
+        if role == "validator":
+            reply = design.decide(self, n, reply, call)
+            if reply is None:
+                return
+        if self.validation_first and role == "researcher":
+            require("contract" in n, "A validator must commit the test first")
+            if "invalid_method" in reply:
+                require(set(reply) == {"invalid_method"} and n["origin"] != "input",
+                        "Report a gap separately. Input criteria stay pinned.")
+                gap = text(reply["invalid_method"], "invalid_method")
+                withdraw(self, n)
+                self.remember(n, "method", gap)
+                return
+            if "contract" in reply:
+                require(encode(reply["contract"]) == encode(n["contract"]), "Use the committed method without changing it")
+                reply = {k: v for k, v in reply.items() if k != "contract"}
+        if type(reply.get("test")) is dict:
+            require(role == "researcher", "Only a researcher can propose a test")
+            inquiry.propose(self, n, reply)
+            return
         if "read" in reply:
             require(set(reply) <= {"read", "offset", "length", "note"}, "Request a resource by itself")
             key = reply["read"]
+            if self.validation_first and (role == "validator" or n["level"]):
+                allowed = n.get("design_dependencies", []) if role == "validator" else n["dependencies"]
+                retry = ctx.get("rejected")
+                own_repair = isinstance(retry, dict) and "read" in retry and key == retry["read"]
+                require(key == "formats" or own_repair or key in allowed or
+                        any(key in self.nodes[k]["references"] for k in allowed) or
+                        (role != "validator" and key in n["references"]),
+                        "Read only this phase's dependencies or formats")
             extra = {k: ctx[k] for k in ("note", "formats", "repair", "next_step") if k in ctx}
             if key == "formats":
                 extra["formats"] = True
@@ -260,14 +320,19 @@ class Research:
         if "search" in reply:
             query = text(reply["search"], "search")
             number = self.web.reserve(query)
-            self.monitor.message(n["id"], "search", call, "web", query)
+            self.monitor.message(n["id"], "search", call, "web", query, call=call)
             data = await asyncio.to_thread(self.web.fetch, query, number)
-            self.monitor.message(n["id"], "results", "web", call, data)
+            self.monitor.message(n["id"], "results", "web", call, data, call=call)
+            if role == "validator":
+                n.setdefault("design_searches", []).append(len(n.get("searches", [])))
             n.setdefault("searches", []).append(data)
             return
         if "known_solution" in reply:
             require(self.web.provider != "off", "Enable retrieval to establish a known result")
-            record = self.web.assess(reply["known_solution"], n.get("searches", []))
+            results = ctx["web"]["results"] if role == "validator" else n.get("searches", [])
+            record = self.web.assess(reply["known_solution"], results)
+            if role == "validator":
+                record["design"] = fingerprint(n["retrieval_design"])
             require(record["score"] == 2, record["reason"])
             n.update(status="literature", literature=record)
             return
@@ -281,12 +346,15 @@ class Research:
             if "test" in reply:
                 proposal["test"] = text(reply["test"], "test")
             if "check" in reply:
-                proposal["check"] = check_spec(dict(kind="python", format="Prediction", predicate=reply["check"]), 0)
+                proposal["check"] = inquiry.prediction(reply["check"])
             proposal["timing"] = "exploratory" if "answer" in reply or "candidate" in n else "prior"
             if not n["hypotheses"] or n["hypotheses"][-1] != proposal:
                 n["hypotheses"].append(proposal)
+        reason = None
         if "dead_end" in reply or reply.get("status") == "dead_end":
             reason = text(reply.get("dead_end", reply.get("reason")), "dead_end")
+        # An explicit dependency scopes the dead end to the approach, even below the root.
+        if reason and "need" not in reply:
             if self.agentic and n["id"] == "R":
                 n.update(status="assessing", obstacle=reason)
                 self.remember(n, "obstacle", reason)
@@ -306,7 +374,7 @@ class Research:
             except (Invalid, SyntaxError, RecursionError) as exc:
                 raise RejectedContract(str(exc)) from exc
         if "need" in reply:
-            self.attach(n, reply["need"])
+            self.attach(n, reply["need"], obstacle=reason)
             if any(e.get("purpose") != "validation" for e in reply["need"]):
                 n["needs_revision"] = True
             elif "contract" not in n:
@@ -325,6 +393,8 @@ class Research:
         hints = {
             "String too long": "Witness strings allow 16384 characters each. Use a compact witness and refs for files.",
             "Certificate too large": "The certificate payload allows 512000 encoded bytes. Reduce the witness.",
+            "Unsupported syntax: List": "No list literals in predicates. Iterate over data, answer or range instead.",
+            "Too many predicate nodes": "Split the check into independently reviewed prerequisites or use a smaller witness.",
             "Contract too large": "Contracts allow 160000 encoded bytes.",
             "Missing or oversized predicate": "Supply a predicate between 1 and 8192 characters.",
         }
@@ -343,10 +413,12 @@ class Research:
 
     async def turn(self, n, owner):
         role = "verifier" if owner == "verifier" else "researcher"
+        if self.validation_first and role == "researcher" and "contract" not in n:
+            role, owner = "validator", "validator-" + owner.split("-")[-1]
         self.serial += 1
         call = f"{role}-{self.serial}"
         ctx = self.context(n, role)
-        if self.peer_hints and role == "researcher" and not n.get("extra"):
+        if self.peer_hints and role == "researcher" and not n.get("extra") and not n["level"]:
             hint = self.peers.suggest(n, self.nodes)
             if hint:
                 ctx["peer"] = hint
@@ -358,29 +430,34 @@ class Research:
                 if "peer" in ctx:
                     ticket["peer"] = ctx["peer"]["id"]
                 self.monitor.owners[call] = owner
-                self.monitor.message(n["id"], kind, "orchestrator", call, value, call=call)
+                self.monitor.message(n["id"], kind, "orchestrator", call, value, call=call,
+                                     role=role, stage=ctx.get("stage") or ctx.get("phase"))
                 self.emit(n, "agent", f"{owner} · {call}", **ticket)
             else:
                 field = "subscription" if "provider" in value else "api"
                 n.setdefault(field, []).append(value)
                 self.emit(n, "usage", "Provider usage", **value)
 
+        def complete(kind, body=None):
+            usage = {k: ticket[k] for k in USAGE if k in ticket}
+            self.monitor.message(n["id"], kind, call, "orchestrator", body, call=call, role=role, usage=usage)
+
         reply = None
         try:
             reply = await self.round.invoke(role, ctx, ticket, notify, blobs=self.blobs, nodes=self.nodes)
-            self.monitor.message(n["id"], "reply", call, "orchestrator", reply, call=call)
+            if reply is not None:
+                complete("reply", reply)
             if role == "researcher":
                 n["author"] = owner
             pending = n.pop("extra", {})
             # Unmetered deterministic programs cannot be allowed to spin on unchanged work.
-            if not self.round.remote:
+            if not self.agentic:
                 state = fingerprint([n["id"], role, reply, ctx.get("candidate"), ctx.get("dependencies"),
                                      ctx.get("contract"), ctx.get("references"), ctx.get("resource"),
                                      ctx.get("next_step"), ctx.get("obstacle"),
                                      ctx.get("formats"), ctx.get("note"), ctx.get("previous_resources"), ctx.get("peer")])
                 if state in self.seen:
-                    source = "Host worker" if self.round.hosted else "Local program"
-                    raise Exhausted(source + " repeated the same decision without progress")
+                    raise Exhausted("Local program repeated the same decision without progress")
                 self.seen.add(state)
             await self.process(n, role, reply, call, ctx)
             if "read" in reply and "rejected_id" in pending:
@@ -388,12 +465,18 @@ class Research:
         except Exhausted as exc:
             self.round.stop = str(exc)
         except (BadResponse, SyntaxError, RecursionError, ValueError) as exc:
-            if not self.round.remote and ctx.get("repair") == clean(str(exc))[:500]:
-                source = "Host worker" if self.round.hosted else "Local program"
-                self.round.stop = source + " repeated an invalid response"
-            self.correction(n, exc, reply)
+            if not self.agentic and ctx.get("repair") == clean(str(exc))[:500]:
+                self.round.stop = "Local program repeated an invalid response"
+            # Retain a failed method for correction, without forwarding an attempted answer.
+            if role == "validator":
+                fields = design.FIELDS | {"contract", "measure"}
+                reply = {k: v for k, v in reply.items() if k in fields} if isinstance(reply, dict) else None
+            self.correction(n, exc, reply or None)
         except (RuntimeError, OSError, KeyError, IndexError, TypeError) as exc:
             self.round.stop = f"Provider error. {str(exc)[:300]}"
+        finally:
+            if reply is None and call in self.monitor.owners:
+                complete("call_error")
         self.publish(n)
 
     async def run(self, problem):
@@ -419,7 +502,7 @@ class Research:
             self.add(dict(goal=source, level=0))
         root = self.nodes["R"]
         limits = self.cfg["limits"]
-        if limits["max_agents"] < 2:
+        if not self.agentic and limits["max_agents"] < 2:
             self.round.stop = "Two independent agents are required"
         await schedule(self, root, limits)
         result = archive.record(self)

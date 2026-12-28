@@ -2,33 +2,44 @@
 
 ## Live and recorded views
 
-Start the read-only viewer in one terminal. It can wait for a directory that does not exist yet.
+Every CLI research run announces a live link on stderr when the output is initialized, before the first dispatch. This includes `--brief --quiet`. JSON stays on stdout. Open the local file URI on the same computer, or select the authenticated link in a supported Cloud session. The command does not open a browser or bind a public port on its own.
 
 ```sh
-python -m marr watch runs/current
+python -m marr demo --quiet --out runs/current
 ```
 
-Open the private loopback URL that is printed. Inspect the local programs in the included census study. In another terminal, start a run with a fresh destination.
+The private file `runs/current/.marr/monitor.html` refreshes while work is running. If a managed browser blocks local file URLs, use the streaming viewer below. It remains available offline for replay. The final receipt includes `live` and `monitor`. Successful runs add `solution_pdf` and `solution_html`. Keep the solution files beside the private directory so the links continue to work.
+
+For continuous streaming, start `python -m marr watch runs/current` before or during the run. It can wait for a new directory. Open the printed private loopback link, then start the research command in another terminal. The viewer follows ordered server-sent events and reconnects after a network interruption. It exposes only the monitor, stream and generated presentations. A completed archive without a private journal can display its final tree but cannot replay intermediate messages. Stop the viewer with Ctrl+C. Each new output uses its own viewer.
+
+## Codex Cloud
+
+The Cloud runtime authenticates the viewer using the environment owner's account. MARR does not collect account credentials. Use only a configured, owner-authenticated HTTP preview on a trusted Cloud machine. Binding a port and checking a Host header do not provide authentication by themselves. Never run the preview command on an exposed network or put it behind a public proxy.
+
+The MARR skill directs the coordinator to discover the HTTP portal in `cloud_environment.environment_status`, start the viewer, and share the verified URL before dispatch. Example for an available configured port 3000, from the project checkout in Cloud:
 
 ```sh
-python -m marr demo --out runs/current
+# Set PORTAL_HOST to the exact hostname returned for this port, without https:// or a path.
+export CODEX_PREVIEW_HOST="$PORTAL_HOST"
+# Run in the foreground in a separate terminal, or use the Cloud preview launcher below.
+python -m marr watch runs/current --preview --port 3000
 ```
 
-For model-driven work use `python -m marr run problem.json --config provider.json --out runs/current`. Both paths record a monitor automatically. The local server sends ordered updates with Server-Sent Events and supports reconnection. It exposes the monitor and its stream only. Stop it with Ctrl+C. A second run needs a different destination.
+For restart on wake, use this command **instead of** the foreground command when the Cloud launcher is available. Leave existing services alone. Only the viewer restarts.
 
-After completion open `runs/current/.marr/monitor.html` directly. The file has no network dependencies. Use the time slider, playback speed and Latest to inspect an earlier decision or return to the latest event. Short transitions are stretched during playback so that a fast local computation is legible. Timestamps and the elapsed counter retain the measured time. Switch to List to read a deep tree or a small screen. Drag the map to pan, and use the zoom controls to inspect branches.
+```sh
+/usr/bin/python3 -IS /run/codex/preview.py start 3000 python -m marr watch runs/current --preview --port 3000
+```
 
-## What the reader sees
+Run the actual research command separately with the same `CODEX_PREVIEW_HOST` and directory. For example, use `python -m marr demo --quiet --out runs/current`. The CLI checks the viewer's run identity before announcing the preview. With no matching authenticated route it prints a local file link. A file URI on a remote machine only works on that machine. On intentional shutdown, stop the viewer and run `/usr/bin/python3 -IS /run/codex/preview.py forget 3000` if it was registered. Remote delivery for [other hosts](https://github.com/FranciscoJBL/marr/issues/36) is tracked separately.
 
-The graph places each problem under its first parent. Dashed links show additional requesters or earlier work. Open a card for its success criterion, method source, outcome, references, hypotheses, challenges, files and usage. Hypothesis cards retain their own prediction outcomes.
+The authenticated stream omits raw message bodies, prompts and unreviewed answer payloads. It shows routing, recorded actions, counters, task history and selected excerpts of explicit messages from full journals. **The tree, excerpts and solution can contain sensitive research content.** Share only with the intended owner. The local file and loopback viewer can show more detail. Use `--trace full` at launch only when storing full local protocol messages is appropriate. A metadata-only run cannot recover message bodies later. A reasoning token count is a usage measure. The monitor has no access to hidden thoughts.
 
-| Appearance | Meaning |
-| --- | --- |
-| Green with a star | Executable validation passed and the verifier accepted the result. |
-| Green with a check | Prior consensus met the separate literature policy. |
-| Blue | Investigation, verification or source review is underway. |
-| Red | The current approach ended without a solution. |
-| Amber | A pending decision can be resumed with fresh authority. |
+## Reading the result
+
+When the root problem is solved, the monitor brings the PDF to the foreground. The web version provides direct access to the executive summary, a plain-language explanation (ELI5), the answer and the method. The report draws on recorded checks, evidence and review. It never needs a new model call. A researcher can supply `summary`, `eli5` and `method` strings inside structured evidence when compatible with the test. These explanatory notes are distinct from the executable certificate.
+
+The graph places each problem under its first parent. Additional links identify shared dependencies. Select an agent to inspect its activity, calls, tasks, messages and available usage. A request indicates work in progress until the reply or failure event. Animation illustrates routing and activity, not the percentage complete. Replay may stretch short transitions for readability. Elapsed time and token counts come from the journal.
 
 ## Shared work
 
@@ -51,7 +62,7 @@ Inspect numbered messages by sender, receiver, problem and depth. The journal re
 
 Web access is opt-in per run. Add `--web-config config/web.json` for [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) bibliographic search and DOI lookups. Use `--web-config config/brave.json` for [Brave Web Search](https://api-dashboard.search.brave.com/documentation/services/web-search) with a key in `BRAVE_SEARCH_API_KEY`. The same policy object can be supplied as `web` in a private provider configuration. Review the example registries for your subject. They are starting points, not endorsements of every paper.
 
-A researcher with a positive `web.remaining` may return only `{"search":"public query"}`. The engine sends the query to the configured endpoint. The next invocation of the same role receives `web.results` containing groups of records with IDs, titles, publishers or hosts, URLs and available snippets. An exact DOI requests its Crossref record. No agent can select an arbitrary network endpoint. Never include private data in a query. Results change over time. The sample policies allow four queries across the entire run, including unsuccessful requests. Search follow-ups and evidence review count against the shared agent and model budgets. Web service billing is separate.
+A validator sends `search` with `hypothesis`, `falsifier` and `scope` before the first lookup. A matching synthesis and independent support can go directly to literature review. Follow-ups and researcher queries use `{"search":"public query"}`. The engine sends the query to the configured endpoint. The next invocation of the same role receives `web.results` containing groups of records with IDs, titles, publishers or hosts, URLs and available snippets. An exact DOI requests its Crossref record. No agent can select an arbitrary network endpoint. Never include private data in a query. Results change over time. Each search decision consumes the shared token budget. An optional explicit `max_searches` protects a separately metered web account. Redesign receives only prior design searches. Web service billing is separate.
 
 The final response may include `known_solution` with `claim`, `consensus` and `support`. The last two fields identify retrieved results from this call sequence. The engine assesses evidence on an ordinal scale. The score is not a probability.
 

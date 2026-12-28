@@ -18,7 +18,11 @@ def resource(name):
 
 
 # Only the unmodified, previously shipped instructions may be upgraded in place.
-PRIOR_SKILL = "45397108b995b5b48305b97b21c69f399a9b1763f9193b126a7134a95d33e4c0"
+PRIOR_SKILLS = {
+    "14430538ec8f0993d677004746c2b4c0183ea47dfc1558e45518a4ab83e0dbd2",
+    "45397108b995b5b48305b97b21c69f399a9b1763f9193b126a7134a95d33e4c0",
+    "2de6f17bb0ce1d6112d8eed91edc1f67ea4c9a25fc75d1e61b0541ac2687c52c",
+}
 
 
 def install_skill(root):
@@ -32,7 +36,7 @@ def install_skill(root):
             require(path.is_file(), f"Expected skill file at {path}")
             before = path.read_bytes()
             if before != text:
-                require(sha256(before.replace(b"\r\n", b"\n")).hexdigest() == PRIOR_SKILL,
+                require(sha256(before.replace(b"\r\n", b"\n")).hexdigest() in PRIOR_SKILLS,
                         f"Existing skill differs at {path}")
                 upgrades[path] = before
         files.append(path)
@@ -83,9 +87,7 @@ def configure(args, supplied):
         if args.tokens_only:
             require("plan_budget" not in cfg, "Cannot override a configured plan budget")
             cfg["plan_budget"] = {"tokens_only": True}
-        if "plan_budget" not in cfg:
-            amount = ask("Maximum plan percentage points for this run? (0 blocks calls)", "--plan-percent")
-            cfg["plan_budget"] = {"percent": float(amount)}
+        cfg.setdefault("plan_budget", {"tokens_only": True})
     else:
         require(args.plan_percent is None and not args.tokens_only, "Subscription flags need a plan provider")
     if cfg.get("backend") in ("plan", "chat") and "max_tokens" not in limits:

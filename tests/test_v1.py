@@ -43,7 +43,7 @@ class Factorization:
                         reason=f"Independent trial division up to {isqrt(n)} found {divisors}.")
         if ctx["level"]:
             cases = [dict(data={"n": n}, answer={"value": 0, "evidence": {"factor": d}, "refs": []},
-                          expected=1 < d < n and n % d == 0) for d in (2, 1, n-1)]
+                          expected=1 < d < n and n % d == 0) for d in (2, n//2, 1, n-1)]
             return dict(answer=DIVISOR, evidence=cases,
                         contract=dict(kind="calibration", format="Divisibility check", cases=cases))
         if n <= 2 or n % 2:

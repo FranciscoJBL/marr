@@ -2,8 +2,12 @@
 
 from .coordination import target_id, fingerprint
 from .decisions import proof
-from .kernel import require
+from .kernel import Invalid, require
 from .proof import Compiler, Verifier
+
+
+class InadequateMethod(Invalid):
+    """A failure of the check itself, distinct from a damaged regression record."""
 
 
 def challenges(node, cases, blobs, timeout, allowed):
@@ -17,10 +21,11 @@ def challenges(node, cases, blobs, timeout, allowed):
         payload = proof(node, candidate, blobs)
         ok, reason = Verifier().check(payload, Compiler().build(payload), timeout)
         if ok:
-            require(case["id"] in allowed, "Method accepts a recorded counterexample. " + case["reason"])
+            if case["id"] not in allowed:
+                raise InadequateMethod("Method accepts a recorded counterexample. " + case["reason"])
             disputed.append(case)
-        else:
-            require(reason.startswith(("Failed clause:", "Case ")), "Inconclusive regression")
+        elif not reason.startswith(("Failed clause:", "Case ", "Invalid answer shape:")):
+            raise InadequateMethod("Inconclusive regression")
     return disputed
 
 

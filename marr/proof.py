@@ -6,8 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .conjunction import uses_conjunction
 from .kernel import Invalid, encode, require
 from .methods import needed
+from .schema import schema
 from .validation import validate_payload
 
 
@@ -20,7 +22,14 @@ def render(payload):
         level = payload["level"]
         if needed(payload["contract"], level) or (level and needed(payload["answer"], level-1)):
             base += "\n" + Path(__file__).with_name("methods.py").read_text(encoding="utf-8")
+        if uses_conjunction(payload["contract"], level) or (level and uses_conjunction(payload["answer"], level-1)):
+            base += "\n" + Path(__file__).with_name("conjunction.py").read_text(encoding="utf-8")
         base += "\nverify = verify_extended\n"
+    if "answer_schema" in payload:
+        require(payload["level"] == 0, "Declare the schema on the target problem")
+        schema(payload["answer_schema"])
+        base += "\n" + Path(__file__).with_name("schema.py").read_text(encoding="utf-8")
+        base += "\nsemantic = verify\n\ndef verify(payload):\n    return check_then_verify(payload, semantic)\n"
     # Keep the entire payload in one quoted string literal.
     return (base + "\n\nPAYLOAD = json.loads(" + repr(raw) + ")\n"
             "if __name__ == '__main__':\n"

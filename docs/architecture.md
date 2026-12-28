@@ -1,74 +1,45 @@
 # The problem is the unit of research
 
-A problem pairs a question with a success criterion. Its investigator needs to know what would establish an answer and which other problems, if any, must be solved first. The same two questions apply to a missing validation method.
-
 ## Research objectives
 
-1. Seek a correct answer of either polarity. Preserve the difference between refuting a hypothesis and resolving a question.
-2. Let simple questions finish in few decisions. A direct answer can include its method and evidence.
-3. Apply the same process to any unresolved prerequisite, including how to validate a result.
-4. Keep the success criterion stable and make every claim traceable to supporting evidence.
-5. Separate proposing a result, executing its check and judging whether it answers the question.
-6. Preserve useful work across failed approaches, partial results and funding rounds.
-7. Share evidence and completed work while keeping each decision's context small.
-8. Let investigators abandon unproductive approaches and explain the obstacle.
-9. Give humans control of spending, publication and interpretation.
-10. Make progress, costs, uncertainty, assumptions and disagreements visible.
-11. Make results independently replayable with the recorded inputs and trusted checker.
+For every question ask **what observation would change our conclusion?** Commit that test before searching for an answer. If the observation itself decides the question, go straight to independent review. Otherwise seek the missing evidence. Each missing method or fact can become another question with exactly the same lifecycle.
 
 ## Decision path
 
-```mermaid
-flowchart TD
-    P[Problem] --> R[Researcher]
-    R -->|Candidate and method| C[Executable check]
-    C -->|Pass| V[Independent verifier]
-    C -->|Diagnostic| R
-    V -->|Accept| S[Solved]
-    V -->|Objection| R
-    R -->|Unresolved prerequisite| D[Shared problem]
-    D -->|Same process| P
-    S -->|If requested| R
-    R -->|No useful approach| E[Dead end]
-    E -->|If requested| R
-```
+1. **Design.** A fresh validator receives the goal, data and any prerequisites it requested. It states a hypothesis, a falsifier and the scope of the test. A pinned or previously reviewed method can already supply the criterion. A missing way to discriminate calls for a smaller question. For a method itself, commit calibration cases before proposing the method.
+2. **Observe or search.** The engine can evaluate a direct measurement locally after commitment. A prior evidence criterion can route matching sources straight to independent literature review. Otherwise a fresh researcher sees the committed criterion and looks for evidence in either direction. It may test a strategy, request prerequisites, or challenge the method. Only resolved prerequisites support the conclusion.
+3. **Try to break the inference.** Execute the check and independently review passing evidence against the original question. A bad witness goes back for correction. A false positive retires a replaceable method and becomes a regression. Redesign sees a description of the gap without the proposed answer. An unsupported explanation can be repaired without blacklisting its numeric result.
 
-A prerequisite can be handled in the current calculation. A separate investigation becomes useful when the researcher cannot resolve it directly. Requests declare the question, the criterion and why it matters. A validation request inherits the exact question it must check. The parent researcher coordinates its own dependencies. A worklist schedules ready problems, merges identical requests and rejects cycles.
+A question need not branch. A child can serve several parents. A blocked strategy leaves the goal open. A proposed root dead end receives independent challenge. See the [wire protocol](protocol.md).
 
-A problem may depend on several results, and one result may help several parents. If X needs Y and Z, their return allows X to continue. Only a passing check and independent acceptance for X can close X. An unsuccessful branch returns its reason. Its parent can change approach or stop. Multiple paths to the same problem share one report.
+## Choosing a test
 
-The worklist can dispatch review while an unrelated researcher is busy. The graph also lets researchers [discover an existing question](protocol.md#linking-existing-work) before opening a duplicate. The [architecture comparison with Anthropic](agent-coordination.md) explains the design and measures costs against the prior scheduler.
+Consider the cost of **finding** evidence separately from the cost of **checking** it. Prefer the cheapest observation likely to separate live explanations and change the next decision. This is a heuristic for allocating tokens. It confers no proof and requires no numeric score or mandatory decomposition.
 
-## What counts as a result
+| Question | Evidence worth seeking | Limit of the inference |
+| --- | --- | --- |
+| Does a feasible route exist? | Check a proposed route against the constraints. | Failing to find one leaves existence open. |
+| Is this the least possible cost? | Pair a feasible cost with a matching independently checkable lower bound. | A better candidate alone improves only the upper bound. |
+| Can a renderer beat a baseline? | Fix the scene, output fidelity, hardware, workload, baseline, metric, repetitions and uncertainty rule before optimization. | A win applies to the tested conditions. A loss cannot establish a global limit. |
+| Does an observation imply a cause? | Seek a discriminating prediction, rival mechanism and independent observations. | Reproducing a calculation leaves identification assumptions for review. |
 
-Consider three questions.
-
-- **Is 18274 prime?** A proper factor proves a negative answer. A failed search for a factor would leave the question open.
-- **What is the minimum route cost?** A feasible route gives an upper bound. Proving optimality can require a separate lower bound. A numeric answer can point to the route, bound, input and computation.
-- **Does this measurement predict the stated outcome?** A reproducible calculation on one data set may establish only a result for that sample. The validity of the measurement or of the inference may itself be the most valuable open problem.
-
-A hypothesis is an optional prediction. A check proposed with a candidate is exploratory. Its outcome describes that witness. A failed prediction is compatible with a solved question. A source-based consensus is labeled `known` and kept separate from a computed, accepted answer.
+Some searches admit compact certificates. For other questions even checking a result may be as hard as discovering it. Recursion helps when an intermediate question can narrow that uncertainty. It gives no guarantee of a cheaper algorithm, termination or a conclusive result. If the data cannot decide the original claim, preserve that limitation.
 
 ## Enforcement and judgment
 
-The runtime enforces a fixed input contract when supplied, independent verifier dispatch, evidence integrity, graph consistency and budget admission. It sends diagnostics to the role that produced a malformed response. The researcher decides whether to hypothesize, refine, seek a method, ask for other work or declare a dead end. The verifier judges whether the passing method is relevant and sufficient, including any assumptions.
+The engine separates messages, records the design before a candidate, and binds the design, evidence and reviewed premises to an attempt. This enforces observable order. It cannot prevent a worker from inferring an answer while thinking about a test, guarantee that a benchmark is fair or turn arbitrary prose into a formal proof. A reviewer should try changing a conclusion while preserving the measurements. Keep narrative in evidence and make critical verdicts checkable.
 
-The two roles may use the same model in separate calls. Model agreement can reflect shared errors. A different allowlisted verifier model and human examination of consequential claims provide additional scrutiny. Local studies require different program bytes. Program diversity and scientific independence still need review.
+[Local studies](protocol.md#local-programs) and the single-proposal benchmark control retain their historic protocols for comparison. They do not establish independent model behavior.
 
 ## Rounds and evidence
 
-The graph belongs to the investigation. Spending authority belongs to one round. An admitted reply can complete a result even if its usage exhausts the budget. Pending decisions are saved with the graph, reports, proof bytes and content-addressed evidence. Resuming validates the prior archive, restores that work and records a new round in a different directory. A paused run is a deliberate checkpoint. Abrupt process termination can interrupt a write.
+One token allowance covers model decisions, repairs, design, review and all descendants. There is no independent trial, depth, worker-count or research-time budget. Concurrency schedules work. Checkpointing preserves a pending decision. A new round requires authorization. Explicit account restrictions still apply. Native handoffs rely on the host for metering and report unknown tokens. See [accounting](subscriptions.md).
 
-The [protocol](protocol.md) describes the small decision interface. The [validation guide](validation.md) covers calibration and the limits of a certificate. The [monitor](observability.md) presents recorded decisions and communications without requiring private reasoning.
+The certificate interpreter has finite representation and execution bounds. A timeout or malformed control proves nothing. Seek a cheaper check or an independently reviewed component. Untrusted code stays outside the interpreter. See [validation](validation.md) and the [monitor](observability.md).
 
 ## Where to make a change
 
-| Question | Implementation | Contract |
-| --- | --- | --- |
-| Which requests refer to one problem? | `graph.py`, `peers.py` | [Dependencies](protocol.md) |
-| Which decisions can run now? | `scheduler.py`, `rounds.py` | [Coordination](coordination.md) |
-| What does a decision mean? | `engine.py`, `decisions.py`, `review.py` | [Validation](validation.md) |
-| What survives a round? | `archive.py`, `recovery.py`, `replay.py` | [Archive and resume](protocol.md#archive-and-resume) |
-| How much work was done? | `meter.py` supplies both comparison and reflection | [Experiments](reflection.md) |
-
-The current archive writer has one record constructor. Historical formats 2–4 are read through `legacy.py` and `tree.py`. Their fixed benchmark and old solver policies stay in [evaluation](../evaluation/README.md).
+- [Design and measurement](../marr/design.py), [role messages](../marr/decisions.py) and [dispatch](../marr/engine.py)
+- [Dependencies](../marr/graph.py), [strategy tests](../marr/inquiry.py) and [scheduling](../marr/scheduler.py)
+- [Independent review](../marr/review.py), [controls](../marr/assurance.py) and [archive inspection](../marr/archive.py)
+- [Round admission](../marr/rounds.py) and [token ledger](../marr/meter.py)

@@ -6,11 +6,12 @@ from time import monotonic
 from .campaign import Campaign, read
 from .config import Exhausted, goal
 from .coordination import fingerprint
-from .decisions import check_spec, scalar
+from .decisions import check_spec, scalar, semantic_rule
 from .engine import Research
-from .kernel import encode, require, verify
+from .kernel import Invalid, encode, require, verify
 from .meter import measurements
 from .replay import replay
+from .schema import check_shape
 
 
 ARMS = ("direct", "reviewed", "cold", "warm")
@@ -19,6 +20,7 @@ ARMS = ("direct", "reviewed", "cold", "warm")
 class SingleProposal(Research):
     """A baseline may make one proposal. Never tag an unreviewed answer as solved."""
 
+    validation_first = False
     proposal = None
     direct = False
 
@@ -38,7 +40,13 @@ class SingleProposal(Research):
 
 
 def grade(problem, oracle, answer):
-    judgment = verify(dict(level=0, contract=oracle, data=problem["data"], answer=scalar(answer)))
+    for spec in (problem, problem.get("contract", {}), oracle):
+        if "answer_schema" in spec:
+            try:
+                check_shape(spec["answer_schema"], answer)
+            except Invalid:
+                return "incorrect"
+    judgment = verify(dict(level=0, contract=semantic_rule(oracle, 0), data=problem["data"], answer=scalar(answer)))
     if judgment["accepted"]:
         return "correct"
     return "incorrect" if judgment["reason"].startswith("Failed clause:") else "ungradable"

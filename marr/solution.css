@@ -1,0 +1,47 @@
+:root{--ink:#132b39;--text:#30485b;--sea:#006c60;--paper:#fff;--rule:#d6e2e4}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);background:#f2f6f7;font:16px/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+header,nav,dl,figure div{display:flex;align-items:center}
+header{position:sticky;top:0;background:#102d3c;color:white;padding:12px max(18px,50% - 398px);gap:25px}
+header strong{letter-spacing:.05em;font-size:18px}
+nav{gap:18px}
+a{color:inherit;font-size:14px;text-decoration:none}
+a:hover,a:focus{text-decoration:underline;text-underline-offset:4px}
+.pdf{margin-left:auto;background:#96efcf;color:#092e35;font-weight:700;padding:7px 14px;border-radius:7px}
+main{margin:28px auto;background:var(--paper);max-width:890px;padding:0 clamp(20px,5vw,64px);border:1px solid var(--rule)}
+section{padding:36px 0;scroll-margin-top:64px}
+section+section{border-top:1px solid var(--rule)}
+h1,h2{font:normal clamp(32px,5vw,46px)/1.14 Georgia,serif;letter-spacing:-.025em;margin:0 0 16px;color:var(--ink)}
+h2{font-size:30px}
+#executive h2{font:700 13px/1.3 system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--sea)}
+h3,figcaption{font-size:16px;font-weight:660;color:var(--sea);margin:20px 0 4px}
+p{margin:0 0 8px}
+.lead{font-size:19px;color:var(--ink)}
+dl{margin:24px 0;align-items:stretch;background:#e7f6f0}
+dl div{flex:1;padding:16px}
+dt{font-size:13px;font-weight:550}
+dd{margin:0;font-size:clamp(16px,3.4vw,26px);font-weight:660;color:var(--sea)}
+figure{margin:25px 0 0;font-variant-numeric:tabular-nums}
+figure div{font-size:13px;line-height:1.9;gap:12px}
+span{min-width:4em}
+i{flex:1;background:#e4edef}
+b{display:block;height:8px;background:#158b7b}
+figure strong{min-width:4em;text-align:right}
+pre{max-width:100%;font:14px/1.6 ui-monospace,monospace;padding:16px;background:#f1f5f6;white-space:pre-wrap}
+.matrix{white-space:pre;overflow-x:auto}
+@media(max-width:650px){
+  header{gap:8px;flex-wrap:wrap}
+  nav{order:3;flex-basis:100%;justify-content:space-between;gap:6px}
+  main{margin:0;border:0}
+  section{scroll-margin-top:94px;padding:28px 0}
+  dl{flex-wrap:wrap}dl div{padding:10px;min-width:100px}
+  pre{font-size:12px}
+}
+@media print{
+  body,main{background:white;margin:0;padding:0;border:0}
+  header{display:none}section{padding:18px 0}
+  figure,dl{break-inside:avoid}
+  .matrix{white-space:pre-wrap;overflow:visible}
+  h1,h2,h3{break-after:avoid}
+  *{print-color-adjust:exact}
+}

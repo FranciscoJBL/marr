@@ -31,6 +31,9 @@ def check():
         demo = run("demo", "--quiet", "--out", "census")
         if not demo.get("replayed") or run("reflect", "census")["sources"][0]["excluded"]:
             raise RuntimeError("Installed census study failed verification")
+        for key in ("monitor", "solution_pdf", "solution_html"):
+            if not (tmp / demo[key]).is_file():
+                raise RuntimeError(f"Installed run omitted {key}")
         run("skill", "--install", "workspace")
         if run("compare", "census", "census", "--out", "control")["comparison"] != "equal":
             raise RuntimeError("Installed comparison did not recognize a tie")

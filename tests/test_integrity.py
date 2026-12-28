@@ -15,7 +15,7 @@ from marr.evidence import sources
 from marr.kernel import Invalid, encode
 from marr.reflection import reflect, costs
 from marr.replay import replay
-from test_v1 import Factorization, PRIME
+from test_v1 import Factorization, PRIME, DIVISOR
 
 
 FLOOR = dict(problem="What is the integer square root?", success="Find the greatest integer whose square is at most n.",
@@ -86,6 +86,8 @@ class Integrity(unittest.TestCase):
             ctx = json.loads(body["messages"][1]["content"])
             role = "verifier" if "phase" in ctx else "researcher"
             reply = Factorization().ask(role, body["model"], ctx)
+            if ctx.get("stage") == "design":
+                reply = dict(hypothesis="A proper divisor exists", falsifier="No divisor", scope="Integers", contract=DIVISOR)
             if role == "verifier":
                 reply["negative_control"] = not ctx["candidate"]["answer"]
             return dict(text=encode(reply), usage=dict(prompt_tokens=50, completion_tokens=25))
@@ -98,7 +100,7 @@ class Integrity(unittest.TestCase):
             engine.round.agents.send = send
             r = asyncio.run(engine.run(PRIME))
             self.assertIsNone(reflect([dest])["sources"][0]["excluded"])
-            self.assertEqual(costs(r)["tokens"], 150)
+            self.assertEqual(costs(r)["tokens"], 225)
             r["usage"]["api_calls"] = 2
             self.assertIsNone(costs(r))
 
