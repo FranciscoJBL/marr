@@ -5,10 +5,13 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory
 import unittest
 
 from marr.assurance import control
+from marr.checkpoints import source
+from marr.coordination import fingerprint
 from marr.engine import Research
 from marr.handoff import Handoff
 from marr.kernel import encode, Invalid
@@ -509,9 +512,68 @@ class Lifecycle(unittest.TestCase):
         for field in ("tokens_used", "tokens_remaining", "token_limit", "cost_usd", "all_round_tokens"):
             self.assertIsNone(receipt[field])
 
+    def test_live_writer_then_abrupt_exit(self):
+        problem = self.base / "question.json"
+        problem.write_text(encode(QUESTION))
+        cmd = [sys.executable, "-m", "marr", "handoff", problem, "--brief", "--quiet", "--out", self.out]
+        with subprocess.Popen(cmd) as worker:
+            try:
+                pending = self.out / ".marr/handoff/pending.json"
+                deadline = time.monotonic() + 15
+                while not pending.exists():
+                    self.assertIsNone(worker.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.01)
+                live = audit(self.out)
+                self.assertEqual(live["status"], "running")
+                self.assertIsNone(live["stop"])
+                self.assertFalse(live["replayed"])
+                with self.assertRaisesRegex(Invalid, "still active"):
+                    source(self.out)
+            finally:
+                if worker.poll() is None:
+                    worker.kill()
+        self.assertTrue(pending.exists())
+        receipt = audit(self.out)
+        self.assertEqual((receipt["status"], receipt["stop"]), ("paused", "interrupted"))
+
+    def test_timeout_is_a_request_without_a_decision(self):
+        workers = Handoff(self.out, 0.01)
+        engine = Research(workers.settings(), agents=workers, output=self.out, checkpoints=True)
+        asyncio.run(engine.run(QUESTION))
+        receipt = audit(self.out)
+        self.assertEqual(receipt["stop"], "host_interrupted")
+        self.assertEqual(receipt["role_requests"], {"validator": 1})
+        self.assertEqual(receipt["role_decisions"], {})
+        self.assertEqual(receipt["host_decisions"], 0)
+
+    def test_failing_provider_still_records_the_charge(self):
+        engine = Research(dict(backend="chat", models=["local"], endpoint="http://localhost/",
+                               limits={"max_tokens": 10000}), output=self.out)
+        def fail(body):
+            raise RuntimeError("Transport interrupted")
+        engine.round.agents.send = fail
+        asyncio.run(engine.run(QUESTION))
+        receipt = audit(self.out)
+        self.assertEqual(receipt["provider_calls"], 1)
+        self.assertEqual(receipt["role_requests"], {"validator": 1})
+        self.assertEqual(receipt["role_decisions"], {})
+        self.assertIsNone(receipt["tokens_used"])
+
     def test_same_host_worker_cannot_self_review(self):
         receipt = asyncio.run(self.host(True))
         self.assertEqual(receipt["stop"], "host_interrupted")
         self.assertEqual(receipt["pending"], "verifying")
         self.assertIn("fresh isolated worker", receipt["reason"])
+        self.assertEqual(receipt["role_requests"], {"validator": 1, "researcher": 1, "verifier": 1})
+        self.assertEqual(receipt["role_decisions"], {"validator": 1, "researcher": 1})
+        # A legacy serial handoff stops at the first envelope failure.
+        path = self.out / "report.json"
+        record = json.loads(path.read_text())
+        for row in record["usage"]["local_calls"]:
+            del row["replied"]
+        del record["digest"]
+        record["digest"] = fingerprint(record)
+        path.write_text(encode(record))
+        self.assertEqual(audit(self.out)["role_decisions"], {"validator": 1, "researcher": 1})
         self.assertFalse(receipt["replayed"])

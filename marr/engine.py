@@ -9,7 +9,7 @@ from . import archive, design, graph, inquiry
 from .artifacts import Attachments
 from .assurance import challenge
 from .chat import BadResponse
-from .checkpoints import Snapshots
+from .checkpoints import Snapshots, writing
 from .config import Exhausted, config, goal
 from .coordination import Knowledge, fingerprint, obligation
 from .decisions import check_proposal, check_spec, parse_candidate, text
@@ -490,6 +490,10 @@ class Research:
                 (self.out / name).mkdir()
         self.started = time.monotonic()
         self.monitor.start()
+        with writing(self.out):
+            return await self._dispatch(source)
+
+    async def _dispatch(self, source):
         if self.out and self.checkpoints:
             self.snapshots = Snapshots(self.out)
         if self.resume:

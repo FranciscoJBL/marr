@@ -1,6 +1,8 @@
 """Publish a complete private generation before dispatch, then retire its predecessor."""
 
+from contextlib import contextmanager
 from copy import deepcopy
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +13,49 @@ from .kernel import require
 from .observe import PRIVATE, atomic
 
 
+def _lock(stream, *, writer):
+    if os.name == "nt":
+        import msvcrt
+        stream.seek(0)
+        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK if writer else msvcrt.LK_NBRLCK, 1)
+    else:
+        import fcntl
+        mode = fcntl.LOCK_EX if writer else fcntl.LOCK_SH
+        fcntl.flock(stream, mode | fcntl.LOCK_NB)
+
+
+@contextmanager
+def writing(directory):
+    """The OS releases the lock on exit, including an abrupt process death."""
+    if directory is None:
+        yield
+        return
+    with (Path(directory) / PRIVATE / "writer.lock").open("xb") as stream:
+        stream.write(b"1")
+        stream.flush()
+        _lock(stream, writer=True)
+        yield
+
+
+def active(directory):
+    path = Path(directory)
+    if (path / "report.json").exists():
+        return False
+    lock = path / PRIVATE / "writer.lock"
+    require(not lock.parent.is_symlink() and not lock.is_symlink(), "Linked writer lock")
+    if not lock.exists():
+        return False
+    require(lock.is_file(), "Invalid writer lock")
+    with lock.open("rb") as stream:
+        try:
+            _lock(stream, writer=False)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                return True
+            raise
+    return False
+
+
 def source(directory):
     """Never fall back from a present but corrupt final report to an older generation."""
     path = Path(directory)
@@ -18,6 +63,7 @@ def source(directory):
     require(not final.is_symlink(), "Linked run report")
     if final.exists():
         return path
+    require(not active(path), "Run is still active. Wait before resuming.")
     base = path / PRIVATE / "checkpoints"
     pointer = base / "latest"
     require(not any(p.is_symlink() for p in (base.parent, base, pointer)), "Linked checkpoint")
