@@ -67,23 +67,24 @@ def main():
     run.add_argument("--provider", choices=["codex", "claude"], help="Use your local CLI subscription")
     budget = run.add_mutually_exclusive_group()
     budget.add_argument("--plan-percent", type=float, help="Run allowance in observed percentage points")
-    budget.add_argument("--tokens-only", action="store_true", help="Authorize a token ceiling without percentage tracking")
+    budget.add_argument("--tokens-only", action="store_true", help="Use token-only accounting (default)")
     run.add_argument("--max-tokens", type=int, help="Shared token budget")
 
     study = sub.add_parser("study", help="Run trusted research programs in a supplied directory")
     study.add_argument("directory")
     host = sub.add_parser("handoff", help="Exchange decisions with isolated workers managed by the host")
     host.add_argument("problem", help="Problem JSON. Host manages authorization and worker costs")
-    host.add_argument("--wait-seconds", type=int, default=600, help="How long to wait for each worker")
+    host.add_argument("--wait-seconds", type=int, help="Optional handoff transport timeout in seconds")
     for command in (run, study, host):
         command.add_argument("--brief", action="store_true", help="Return only the checked outcome and accounting")
         command.add_argument("--no-checkpoints", action="store_true",
                              help="Disable private recovery generations during this round")
         command.add_argument("--resume", metavar="RESULTS", help="Continue saved work with a freshly authorized round")
-        command.add_argument("--max-agents", type=int, help="Distinct agent identities across the entire run")
+        if command is study:
+            command.add_argument("--max-agents", type=int, help="Offline program identities")
         command.add_argument("--evidence-bytes", type=int, help="Evidence window per decision in source bytes")
         command.add_argument("--max-parallel", type=int, help="Maximum parallel work")
-        command.add_argument("--web-config", help="Opt into a bounded web search policy from a JSON file")
+        command.add_argument("--web-config", help="Opt into a web search policy from a JSON file")
         command.add_argument("--trace", choices=("full", "metadata"), help="Record traffic locally, optionally omit bodies")
         command.add_argument("--no-peer-hints", action="store_true",
                              help="Disable suggestions while keeping explicit ID links available")
@@ -256,8 +257,8 @@ def main():
             programs = Researchers(args.directory) if local else None
             if args.command == "handoff":
                 from .handoff import Handoff
-                if not args.out or args.wait_seconds <= 0 or args.web_config:
-                    parser.error("Handoff requires --out, positive --wait-seconds and retrieval off")
+                if not args.out or (args.wait_seconds is not None and args.wait_seconds <= 0) or args.web_config:
+                    parser.error("Handoff requires --out and retrieval off. If set, --wait-seconds must be positive")
                 programs = Handoff(out, args.wait_seconds)
             settings = programs.settings() if programs else configure(args, read(args.config) if args.config else {})
             if args.web_config:

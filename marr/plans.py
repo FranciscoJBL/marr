@@ -115,7 +115,7 @@ class Plan:
 
     def __init__(self, cfg):
         self.timeout = cfg["limits"]["request_seconds"]
-        self.output = cfg["limits"]["max_output_tokens"]
+        self.output = 1  # CLI exposes no output reservation. Settle its actual usage.
         self.budget = Allowance(cfg["plan_budget"].get("percent"))
         self.last_claude = None
         self.before = None

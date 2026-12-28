@@ -31,10 +31,10 @@ class Handoff:
         atomic(path / "request.json", encode(packet))
         atomic(self.directory / "pending.json", encode(dict(role=role, request=request)))
         response = path / "response.json"
-        deadline = time.monotonic() + self.timeout
+        deadline = None if self.timeout is None else time.monotonic() + self.timeout
         try:
             while not response.exists():
-                if time.monotonic() >= deadline:
+                if deadline is not None and time.monotonic() >= deadline:
                     raise Exhausted("Host decision timed out. No provider fallback.")
                 time.sleep(0.2)
             require(not response.is_symlink() and response.stat().st_size <= 520000, "Invalid host response")

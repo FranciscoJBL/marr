@@ -20,6 +20,7 @@ ARMS = ("direct", "reviewed", "cold", "warm")
 class SingleProposal(Research):
     """A baseline may make one proposal. Never tag an unreviewed answer as solved."""
 
+    validation_first = False
     proposal = None
     direct = False
 

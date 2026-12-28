@@ -6,6 +6,7 @@ from collections import Counter
 from .archive import inspect
 from .checkpoints import source
 from .config import goal
+from .design import brief as design_brief
 from .kernel import encode, require
 from .meter import measurements, tickets
 
@@ -55,6 +56,10 @@ def audit(directory, expected=None):
                   all_round_tokens=sum(total) if None not in total else None,
                   repairs=usage["repairs"], redirects=sum(not row["accept"] for row in root.get("stop_reviews", [])),
                   report=str(path / "report.html"))
+    if root.get("designs"):
+        result.update(design_count=len(root["designs"]))
+        if root.get("origin") == "validator":
+            result.update(design=design_brief(root))
     if category == "reviewed_blocker":
         result["missing"] = root["stop_reviews"][-1]["missing"]
     if status == "solved":

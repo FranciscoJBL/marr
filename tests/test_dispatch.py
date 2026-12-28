@@ -52,6 +52,14 @@ class Range:
         return dict(answer=hi-lo, evidence=[hi, lo], contract=rule)
 
 
+def design(ctx):
+    name = ctx["goal"]["problem"]
+    expr = f"{EXTREMES[name]}(data['n'])" if name in EXTREMES else "max(data['n']) - min(data['n'])"
+    return dict(hypothesis="The statistic agrees", falsifier="Incorrect count", scope="Supplied regions",
+                contract=dict(kind="python", format="Population" if name in EXTREMES else "Population difference",
+                              predicate="answer == " + expr))
+
+
 class Dispatch(unittest.TestCase):
     def test_review_overlaps_slow_research_with_two_slots(self):
         with TemporaryDirectory() as tmp:
@@ -96,7 +104,7 @@ class Dispatch(unittest.TestCase):
         def compute(body):
             ctx = json.loads(body["messages"][1]["content"])
             role = "verifier" if "phase" in ctx else "researcher"
-            reply = agents.ask(role, body["model"], ctx)
+            reply = design(ctx) if ctx.get("stage") == "design" else agents.ask(role, body["model"], ctx)
             if role == "verifier":
                 reply["negative_control"] = ctx["candidate"]["answer"] + 1
             return {"usage": {"prompt_tokens": 41, "completion_tokens": 19},
@@ -106,9 +114,9 @@ class Dispatch(unittest.TestCase):
         r = asyncio.run(engine.run(RANGE))
         self.assertEqual(r["status"], "solved", r["root"].get("reason"))
         u = r["usage"]
-        self.assertEqual(u["api_calls"], 7)
+        self.assertEqual(u["api_calls"], 10)
         self.assertGreater(sum(c["reserved"] for c in u["calls"][1:3]), u["max_tokens"])
-        self.assertEqual(u["total_tokens"], 420)
+        self.assertEqual(u["total_tokens"], 600)
         self.assertEqual(engine.round.ledger.reserved, 0)
 
     def test_missing_usage_closes_admission_and_keeps_the_paid_result(self):
@@ -121,15 +129,16 @@ class Dispatch(unittest.TestCase):
         def compute(body):
             ctx = json.loads(body["messages"][1]["content"])
             sent.append(ctx["id"])
-            reply = agents.ask("researcher", body["model"], ctx)
+            reply = design(ctx) if ctx.get("stage") == "design" else agents.ask("researcher", body["model"], ctx)
             usage = {"prompt_tokens": 41, "completion_tokens": 19} if ctx["id"] == "R" else None
             return {"usage": usage, "choices": [{"message": {"content": encode(reply)}}]}
 
         engine.round.agents.send = compute
         r = asyncio.run(engine.run(RANGE))
-        self.assertEqual(sent, ["R", "P1"])
+        self.assertEqual(sent, ["R", "R", "P1"])
         self.assertEqual(r["status"], "paused")
-        self.assertEqual(r["problems"]["P1"]["next"], "verifying")
+        self.assertEqual(r["problems"]["P1"]["next"], "investigating")
+        self.assertIn("contract", r["problems"]["P1"])
         self.assertEqual(r["problems"]["P2"]["next"], "investigating")
         self.assertTrue(r["usage"]["blocked"])
         self.assertIsNone(r["usage"]["total_tokens"])

@@ -40,7 +40,8 @@ async def schedule(engine, root, limits):
                         engine.publish(n)
                 return
             occupied = {owner for key, owner in active.values()}
-            pool = {i for i in range(1, limits["max_agents"]) if f"researcher-{i}" not in occupied}
+            slots = limits["max_parallel"] if engine.agentic else limits["max_agents"] - 1
+            pool = {i for i in range(1, slots + 1) if f"researcher-{i}" not in occupied}
 
             def priority(node):
                 # A parent one result away buys one decision of priority. Age breaks ties.
