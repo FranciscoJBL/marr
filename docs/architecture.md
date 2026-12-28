@@ -28,7 +28,10 @@ flowchart TD
     V -->|Objection| R
     R -->|Unresolved prerequisite| D[Shared problem]
     D -->|Same process| P
-    S -->|If requested| R
+    R -->|Prediction and test| D
+    S -->|Test subject| O[Evaluate prediction]
+    O -->|Observation| R
+    S -->|Other prerequisite| R
     R -->|No useful approach| E[Dead end]
     E -->|If requested| R
 ```
@@ -47,7 +50,7 @@ Consider three questions.
 - **What is the minimum route cost?** A feasible route gives an upper bound. Proving optimality can require a separate lower bound. A numeric answer can point to the route, bound, input and computation.
 - **Does this measurement predict the stated outcome?** A reproducible calculation on one data set may establish only a result for that sample. The validity of the measurement or of the inference may itself be the most valuable open problem.
 
-A hypothesis is an optional prediction. A check proposed with a candidate is exploratory. Its outcome describes that witness. A failed prediction is compatible with a solved question. A source-based consensus is labeled `known` and kept separate from a computed, accepted answer.
+A [strategy test](protocol.md#testing-a-strategy) concerns a dependency. The engine records a prediction and returns control to the parent with its observation, even if the parent never produces a candidate. An optional prediction about the final answer is evaluated only on acceptance of that answer. A prediction proposed with a candidate is exploratory. A failed prediction is compatible with a solved question. A source-based consensus is labeled `known` and kept separate from a computed, accepted answer.
 
 ## Enforcement and judgment
 

@@ -2,7 +2,7 @@
 
 **A problem is the unit of research.** Give MARR a question, what would count as an answer and a budget. A researcher can solve it directly. If the researcher cannot establish a necessary fact or find a way to check the answer, that gap can become a problem of its own.
 
-MARR 1.0 uses two roles. The researcher owns the problem and its dependencies. An executable check runs before an independent verifier decides whether the evidence answers the question. A negative answer has the same standing as a positive one. Hypotheses are optional.
+MARR 1.0 uses two roles. The researcher owns the problem and its dependencies. An executable check runs before an independent verifier decides whether the evidence answers the question. A negative answer has the same standing as a positive one. Answer directly when ready. When a decision depends on an uncertain prediction, [test it on a smaller problem](docs/protocol.md#testing-a-strategy) before choosing the next step.
 
 **Python 3.11+ · MIT · Standard-library core**
 

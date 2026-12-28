@@ -24,6 +24,27 @@ The answer and the witness have separate roles. The `claim` adapter gives the re
 
 Evidence can be nonempty text, an object, a list, or a list of existing digest strings under `refs`. List assumptions separately under `assumptions`. A candidate can precede its method. A later `contract` alone checks the retained candidate. An `evidence` update alone keeps the answer, assumptions and refs unless explicitly replaced. A new `answer` requires its own evidence or references. Superseded witnesses remain available by digest. The researcher may also supply a `hypothesis`, a textual `test` and an executable prediction `check` over the original answer. A failing prediction never substitutes for a verified negative answer.
 
+### Testing a strategy
+
+When the next decision hinges on a prediction, return a separate decision before starting exploratory work. Give a neutral measurement that can succeed regardless of the prediction. For example, when choosing a route, first measure the carrying capacity of a bridge.
+
+```json
+{
+  "hypothesis": "The bridge can carry the full shipment in one trip.",
+  "test": {
+    "problem": "What is the current load rating of the bridge in the supplied inspection data?",
+    "success": "Return an integer number of kilograms and identify the applicable inspection."
+  },
+  "check": "answer >= data['shipment_kg']"
+}
+```
+
+The object-valued `test` is an ordinary problem with its own success criterion, inherited or explicit data and an optional pinned contract. Its identity, cycle checks, spending and review work like any other dependency. The child receives the question without the parent's proposed answer or predicate in its instructions. A measurement may itself require another test. Use ordinary `need` for prerequisites without a prediction.
+
+The engine applies `check` to the child's reviewed answer and data (boolean answers become 1 or 0). It records the subject ID, result and review binding before the next parent decision. A failed predicate refutes only the prediction. Errors, unsupported checks at evaluation time and missing reviewed answers are inconclusive. An invalid proposal goes back for repair before any child is created. The parent still needs its own evidence and independent review. The original text-valued `test` continues to describe a prediction about the final answer.
+
+For agent decisions, `stage` distinguishes choosing a direction from measuring an assigned question. A direct answer can finish in either stage. Dispatch each host decision in isolation. The engine controls transitions between replies. It cannot inspect a worker's private reasoning or enforce when a worker yields. If an unpinned certificate exhausts the interpreter or times out, the method is withdrawn and the witness retained. A cheaper equivalent method can be supplied or investigated. Input checks stay pinned.
+
 ### Prerequisites
 
 ```json

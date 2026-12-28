@@ -15,7 +15,7 @@ For a new problem use `marr run` with authorized model workers. Never substitute
 
 ## Preserve the question
 
-Identify the goal and an observable success criterion. Ask only for missing information that changes the answer or permission to spend. A supported negative answer has equal value. Hypotheses are optional. Treat an unresolved prerequisite or missing validation method as another problem. Preserve any supplied criterion. Link evidence and state assumptions. When evidence rules out only a strategy, request the unresolved prerequisite while work remains authorized. Explain dead ends and keep partial work. Read previous decisions before resuming.
+Identify the goal and an observable success criterion. Ask only for missing information that changes the answer or permission to spend. A supported negative answer has equal value. When a strategy depends on an uncertain prediction, submit a neutral test question before exploring it. Let a fresh worker measure it. Use the returned observation to choose the next step. Treat an unresolved prerequisite or missing validation method as another problem. Preserve any supplied criterion. Link evidence and state assumptions. When evidence rules out only a strategy, request the unresolved prerequisite while work remains authorized. Explain dead ends and keep partial work. Read previous decisions before resuming.
 
 ## Establish the budget
 

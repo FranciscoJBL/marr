@@ -6,6 +6,7 @@ The research unit is a problem. The runtime enforces boundaries that have to hol
 | --- | --- |
 | Resolve the question in either direction. | A counterexample may answer the question. Failure to find one leaves it open. |
 | Resolve what you can directly. | A simple problem can finish with one researcher decision and one verifier decision. |
+| Test a strategy before relying on it. | Return a prediction and a scoped measurement. The engine evaluates the prediction on independently reviewed evidence before the next choice. A refuted prediction leaves the goal open. |
 | Treat an unresolved prerequisite as a problem. | The researcher can seek both missing knowledge and missing tests. The same dependency can serve several parents. |
 | Every claim must be traceable to its supporting evidence. | Send the evidence needed for the next decision when it fits. Preserve the rest by reference. |
 | An agent may assume multiple responsibilities unless doing so compromises the independence of a decision. | The problem owner coordinates its own research. A separate verifier evaluates a passing candidate. |

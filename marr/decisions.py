@@ -68,15 +68,23 @@ def guidance(role, ctx):
             lines.append('Examine disputed negatives. To overrule them include "resolve" listing their IDs in order.')
         lines.append('Give boolean "accept" and a specific "reason".')
     else:
-        lines.extend([
-            'Seek truth. Answer directly when possible with "answer" and reproducible "evidence" '
-            '(text, object or list). Hypotheses are optional.',
-            'If needed, use "need":[{"problem":"...","success":"...","why":"..."}] or '
-            '"need":[{"purpose":"validation","why":"..."}] for a missing check. '
-            'If evidence rules out your strategy but leaves the goal open, return "need" now for the smallest '
-            'unresolved change that could unblock it while work is authorized. Give the constraint and evidence '
-            'in "why". A failed attempt alone warrants trying another route. '
-            'Use {"dead_end":"reason"} to stop only when no feasible work remains.'])
+        lines.append('Answer directly when ready with "answer" and reproducible "evidence" (text, object or list).')
+        if ctx.get("stage"):
+            if ctx["stage"] == "measure":
+                lines.append('Resolve this scoped question independently. Compute or test it directly if possible.')
+            else:
+                lines.append('Choose the next step before running an exploratory search. A direct derivation is enough.')
+            lines.append('When uncertain, return one decision-changing experiment before trying a strategy: '
+                         '{"hypothesis":"prediction","test":{"problem":"neutral smaller question",'
+                         '"success":"what to measure, including answer shape"},"check":"predicate on its answer"}. '
+                         'The test inherits data. Its reviewed answer is checked separately (bool as 1/0).')
+            if ctx.get("hypothesis", {}).get("subject"):
+                lines.append('Use the observation to decide. A failed prediction rules out only that prediction. '
+                             'Change course or answer. Inconclusive means untested. Do not repeat the same test.')
+        lines.append('For a missing prerequisite use "need":[{"problem":"...","success":"...","why":"..."}] '
+                     'or "need":[{"purpose":"validation","why":"..."}] for a missing check. '
+                     'When a strategy fails, retain the constraint and pursue the next viable route. '
+                     'Use {"dead_end":"reason"} only when no feasible work remains.')
         discovery = "peer" in ctx or ctx.get("resource", {}).get("id") == "tree" or "formats" in ctx
         if discovery and not ctx.get("level"):
             lines.append('Peer hints are leads. Check scope. Link necessary work on the same data with '
