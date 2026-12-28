@@ -4,6 +4,7 @@ import ast
 import json
 
 from .config import goal
+from .conjunction import Conjunction
 from .coordination import fingerprint
 from .kernel import FUNCS, Invalid, bounded, encode, require
 from .methods import ADDITIONAL
@@ -22,7 +23,7 @@ RULE = ('{"kind":"python","format":"...","predicate":"boolean on data and answer
 
 DETAILS = ("Values are integers, strings, lists or dictionaries. Use int/str/bool literals only. "
            "Aggregates take one list, range or generator. "
-           "Limits include 8192 predicate characters, 1200 syntax nodes, 300000 evaluation steps, "
+           "Limits include 8192 predicate characters, 1200 syntax nodes per independent top-level and clause, 300000 shared steps, "
            "16384 characters per witness string and 512000 encoded certificate payload bytes. "
            "Keep a compact checkable witness and reference large supporting files.")
 
@@ -188,8 +189,17 @@ def dependency(parent, request):
 def lower(spec, level):
     """A claim uses the frozen Python checker on an evidence-bearing witness."""
     if isinstance(spec, dict):
-        if level == 0 and spec.get("kind") == "claim":
-            return dict(spec, kind="python")
+        if level == 0 and spec.get("kind") in ("python", "claim"):
+            rule = dict(spec, kind="python")
+            try:
+                METHODS["python"].validate(rule)
+            except Invalid as exc:
+                if str(exc) != "Too many predicate nodes":
+                    raise
+                # Keep the source intact. Only top-level and can be partitioned.
+                rule["kind"] = "conjunction"
+                Conjunction.validate(rule)
+            return rule
         if level >= 2 and type(spec.get("cases")) is list:
             return dict(spec, cases=[dict(c, answer=lower(c["answer"], level - 2))
                                      if type(c) is dict and "answer" in c else c for c in spec["cases"]])
@@ -229,7 +239,7 @@ def check_spec(spec, level):
 
 def check_proposal(spec):
     """Reject pure label matching in a new agent-authored rule. Review still judges sufficiency."""
-    if spec["kind"] not in ("python", "claim"):
+    if spec["kind"] not in ("python", "claim", "conjunction"):
         return
     expr = ast.parse("(\n" + spec["predicate"] + "\n)", mode="eval").body
 

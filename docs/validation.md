@@ -56,6 +56,8 @@ For a calibration, promotion needs two distinct passing examples and a rejected 
 
 ## Executable methods
 
+A wide top-level conjunction can be checked one clause at a time. MARR preserves the original predicate and short-circuit order. Each independent clause must pass the same restricted grammar, reference the answer and fit the interpreter's syntax bound. All clauses share the same execution counter. Disjunctions and nested expressions keep their original grouping. Ordinary checks retain their byte-for-byte certificate format.
+
 Every contract has a `kind` and a nonempty `format`. A level-zero `python` contract also has a restricted boolean `predicate` on `data` and `answer`. The author sees a compact grammar when proposing a new method. Detailed limits, adapters and witness types are available through `{"read":"formats"}`. For instance, write `isint(answer) and answer * answer == data['area']` to test an integer square root of an exact square. The predicate language has `isint` and multiplication. It excludes `isinstance` and exponentiation. Higher levels use `calibration` contracts containing 2 to 24 cases with `data`, `answer` and boolean `expected`. Both outcomes must occur. Nested calibration can test methods as answers.
 
 For a compact answer with a separate witness use `claim`. MARR passes the checker a bounded object containing `value`, `evidence` and `refs`. See the [factor example](protocol.md#researcher). Large files can support independent review by reference. A predicate that checks only a reference cannot establish the contents of that file. The frozen certificate format admits levels 0 through 12, with separate syntax, payload and computation bounds. Ordinary problem nesting is independent of these limits.
@@ -74,7 +76,7 @@ The [delivery window](protocol.md#correction-and-retrieval) governs communicatio
 | --- | --- | --- |
 | Working window or admission headroom | Supporting bytes in the current decision | Keep the reference and fetch a range if needed. |
 | Agent reply | 512000 encoded JSON bytes | Split supporting files across decisions and reuse their IDs. |
-| Trusted interpreter | 16384 characters per witness string, 8192 predicate characters, 1200 syntax nodes, 300000 evaluation steps | Supply a compact witness or investigate a different proof. |
+| Trusted interpreter | 16384 characters per witness string, 8192 predicate characters, 1200 syntax nodes per independent top-level `and` clause, 300000 shared evaluation steps | Supply a compact witness or investigate a different proof. |
 | Contract and certificate | 160000 and 512000 encoded bytes respectively | Keep the material needed for executable checks in the certificate and preserve supplementary material by reference. |
 
 A 100 KiB trace may be valuable for review. Keep it as an artifact and pass a small witness to the predicate. A digest identifies a file. The predicate can establish facts about its contents only through actual checked data.
