@@ -59,3 +59,51 @@ class Predictions(unittest.TestCase):
         item["check"] = prediction(expr)
         with self.assertRaisesRegex(Invalid, "Changed hypothesis observation"):
             inspect(parent, {"P1": child})
+
+    def test_wide_predictions_share_the_validated_method_and_keep_comparison_notes(self):
+        terms = [f"answer >= {i}" for i in range(240)]
+        expr = " and ".join(terms)
+        check = prediction(expr)
+        self.assertEqual(check["kind"], "conjunction")
+        self.assertEqual(check["predicate"], expr)
+        node = dict(answer=ANSWER, goal=GOAL)
+        result = evaluate(check, node)
+        self.assertEqual(result["outcome"], "test_passed")
+        self.assertIn("compared answer['value']", result["reason"])
+        failed = evaluate(prediction(expr + " and answer < 2 and answer == 1 // 0"), node)
+        self.assertEqual(failed["outcome"], "test_failed")
+        self.assertIn("Failed clause: answer < 2", failed["reason"])
+        self.assertEqual(outcome(expr + " and answer == 1 // 0"), "inconclusive")
+
+    def test_wide_checks_share_one_interpreter_budget(self):
+        work = "all(answer >= j for j in range(40000))"
+        expr = " and ".join([work] + ["answer >= 0"] * 240)
+        self.assertEqual(outcome(expr, 40000), "test_passed")
+        self.assertEqual(outcome(expr + " and " + work, 40000), "inconclusive")
+
+    def test_replay_uses_the_original_prediction_rules(self):
+        expr = " and ".join(["answer >= 0"] * 240)
+        for version in ("Prediction", "Prediction v2"):
+            with self.subTest(version=version):
+                old = dict(kind="python", format=version, predicate=expr)
+                item = dict(check=old, outcome="inconclusive")
+                node = dict(status="solved", goal=GOAL, answer=1, hypotheses=[item])
+                inspect(node, {})
+                item["outcome"] = "test_passed"
+                with self.assertRaisesRegex(Invalid, "Changed hypothesis observation"):
+                    inspect(node, {})
+        # Earlier direct predictions have no recorded explanation.
+        item["check"] = dict(kind="python", format="Prediction v2", predicate="(answer <= 967) == 1")
+        node["answer"] = ANSWER
+        inspect(node, {})
+        item["check"] = prediction("(answer <= 967) == 1", legacy=True)
+        with self.assertRaisesRegex(Invalid, "Changed hypothesis observation"):
+            inspect(node, {})
+
+    def test_unchecked_or_pending_hypotheses_have_no_verdict(self):
+        for item in (dict(hypothesis="A narrative"), dict(check=prediction("answer > 0"))):
+            node = dict(status="paused", hypotheses=[item])
+            inspect(node, {})
+            item["outcome"] = "test_failed"
+            with self.assertRaisesRegex(Invalid, "Changed hypothesis observation"):
+                inspect(node, {})

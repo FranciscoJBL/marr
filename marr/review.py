@@ -5,7 +5,7 @@ from .coordination import fingerprint
 from .decisions import binding, premises, proof, text
 from .design import discrepancy
 from .evidence import assess_review
-from .inquiry import evaluate
+from .inquiry import direct_observation
 from .kernel import encode, require
 from .proof import Compiler, Verifier, digest, proof_path
 from .regressions import InadequateMethod, challenges
@@ -104,8 +104,8 @@ def review(engine, n, reply):
     if reply["accept"]:
         n.update(status="solved", answer=a["candidate"]["answer"])
         for item in n["hypotheses"]:
-            if "check" in item and "subject" not in item:
-                item["outcome"] = evaluate(item["check"], n)["outcome"]
+            if "subject" not in item:
+                item.update(direct_observation(item, n))
     else:
         n.update(status="investigating", needs_revision=True)
         # An evidence error must not blacklist the correct answer with repaired support.

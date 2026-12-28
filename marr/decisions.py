@@ -222,8 +222,14 @@ def semantic_rule(spec, level):
 
 
 def check_spec(spec, level):
+    checked_method(spec, level)
+    return spec
+
+
+def checked_method(spec, level):
+    """Return the executable form validated for this proposal."""
     try:
-        method(lower(semantic_rule(spec, level), level), level)
+        return method(lower(semantic_rule(spec, level), level), level)
     except Invalid as exc:
         # Add authoring diagnostics outside the kernel embedded in archived certificates.
         if level == 0 and str(exc) == "Unsupported function or arity":
@@ -241,7 +247,6 @@ def check_spec(spec, level):
         if str(exc) == "Unsupported syntax: Pow":
             raise Invalid("Unsupported syntax: Pow (**). Use integer multiplication or a checked recurrence.") from exc
         raise
-    return spec
 
 
 def check_proposal(spec):
