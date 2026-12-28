@@ -17,7 +17,7 @@ python -m marr demo --out runs/census
 python -m marr replay runs/census/problem.json runs/census
 ```
 
-Two local programs compute and independently check regional population coverage. Open `runs/census/report.html` for the result or `runs/census/.marr/monitor.html` to inspect the decisions. The demo makes zero model calls. Running `python -m marr` without arguments prints help.
+Two local programs compute and independently check regional population coverage. Follow the live progress link printed at launch. Open `runs/census/solution.pdf` or `runs/census/solution.html` for the result and `runs/census/.marr/monitor.html` to replay it. The demo makes zero model calls. Running `python -m marr` without arguments prints help.
 
 Install with `python -m pip install .` in a virtual environment to use the `marr` command anywhere. Install the shared instructions for Codex, Claude Code and Gemini CLI in a trusted project with `marr skill --install .`. Reinstalling updates the previous stock instructions and preserves custom edits. Gemini can coordinate local work or an approved API. Native subscription accounting covers Codex and Claude Code.
 
@@ -69,7 +69,7 @@ For a chat endpoint, adapt [config/chat.json](config/chat.json) privately and us
 
 The live monitor shows the committed hypothesis, falsifier and scope. A failed check can be repaired without regenerating the candidate. MARR delivers relevant evidence within the available budget and keeps larger material readable by reference. See [evidence delivery](docs/protocol.md#correction-and-retrieval) and [what a certificate proves](docs/validation.md#choosing-the-scope-of-a-check).
 
-Use `marr watch runs/first` before or during a run for a private live view. Open a card to inspect evidence, decisions, hypotheses and messages. Shared problems have multiple incoming links. Each problem has one report and its own attachments.
+Every CLI research run prints a [live monitor link](docs/observability.md) on stderr, even with `--brief --quiet`. Select an agent to inspect work, recorded messages and usage. A solved run opens on its PDF, with a web explanation, executive summary and plain-language version. Use `marr watch runs/first` for streaming or an [owner-only Codex Cloud preview](docs/observability.md#codex-cloud). Shared problems have multiple incoming links. Each problem has one report and its own attachments.
 
 | Result | Meaning | Exit |
 | --- | --- | --- |

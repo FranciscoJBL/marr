@@ -17,7 +17,7 @@ from .delivery import page
 from .evidence import Discovery
 from .kernel import Invalid, encode, require
 from .memory import selection
-from .observe import Monitor, clean
+from .observe import Monitor, USAGE, clean
 from .peers import Peers
 from .proof import digest
 from .recovery import restore
@@ -320,9 +320,9 @@ class Research:
         if "search" in reply:
             query = text(reply["search"], "search")
             number = self.web.reserve(query)
-            self.monitor.message(n["id"], "search", call, "web", query)
+            self.monitor.message(n["id"], "search", call, "web", query, call=call)
             data = await asyncio.to_thread(self.web.fetch, query, number)
-            self.monitor.message(n["id"], "results", "web", call, data)
+            self.monitor.message(n["id"], "results", "web", call, data, call=call)
             if role == "validator":
                 n.setdefault("design_searches", []).append(len(n.get("searches", [])))
             n.setdefault("searches", []).append(data)
@@ -430,17 +430,23 @@ class Research:
                 if "peer" in ctx:
                     ticket["peer"] = ctx["peer"]["id"]
                 self.monitor.owners[call] = owner
-                self.monitor.message(n["id"], kind, "orchestrator", call, value, call=call)
+                self.monitor.message(n["id"], kind, "orchestrator", call, value, call=call,
+                                     role=role, stage=ctx.get("stage") or ctx.get("phase"))
                 self.emit(n, "agent", f"{owner} · {call}", **ticket)
             else:
                 field = "subscription" if "provider" in value else "api"
                 n.setdefault(field, []).append(value)
                 self.emit(n, "usage", "Provider usage", **value)
 
+        def complete(kind, body=None):
+            usage = {k: ticket[k] for k in USAGE if k in ticket}
+            self.monitor.message(n["id"], kind, call, "orchestrator", body, call=call, role=role, usage=usage)
+
         reply = None
         try:
             reply = await self.round.invoke(role, ctx, ticket, notify, blobs=self.blobs, nodes=self.nodes)
-            self.monitor.message(n["id"], "reply", call, "orchestrator", reply, call=call)
+            if reply is not None:
+                complete("reply", reply)
             if role == "researcher":
                 n["author"] = owner
             pending = n.pop("extra", {})
@@ -468,6 +474,9 @@ class Research:
             self.correction(n, exc, reply or None)
         except (RuntimeError, OSError, KeyError, IndexError, TypeError) as exc:
             self.round.stop = f"Provider error. {str(exc)[:300]}"
+        finally:
+            if reply is None and call in self.monitor.owners:
+                complete("call_error")
         self.publish(n)
 
     async def run(self, problem):

@@ -132,6 +132,9 @@ def guidance(role, ctx):
             lines.append('Send only the changed "contract" or "evidence" to retain the rest.')
         if ctx.get("web"):
             lines.append('Public search only via {"search":"query"}. For consensus request formats.')
+    if role == "researcher" and ctx.get("stage") == "choose":
+        lines.append("Where the test allows, add summary, eli5 and method to the final evidence. Explain the "
+                     "result, what it means in simple terms and how it was established. Keep the answer shape.")
     if "repair" in ctx:
         lines.append("Correct only what failed. Preserve valid work and the original criterion.")
     if ctx.get("contract", {}).get("kind") == "claim":

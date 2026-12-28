@@ -10,7 +10,7 @@ from .config import Exhausted
 from .onboarding import ask, configure, install_skill, resource
 from .engine import Research
 from .memory import catalog
-from .observe import PRIVATE
+from .watch import announce, watch
 from .study import Census, Researchers
 from .paper import manuscript, pull_request
 from .replay import checked_findings, pin, replay
@@ -20,7 +20,32 @@ def read(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def live(url, local):
+    print(f"Live monitor · {url}", file=sys.stderr, flush=True)
+    if url != local:
+        print(f"Offline monitor · {local}", file=sys.stderr, flush=True)
+
+
+def pages(engine):
+    view = engine.monitor.view
+    links = {"monitor": str(view.path), "live": view.url}
+    if engine.monitor.tree["status"] == "solved":
+        for ext in ("html", "pdf"):
+            path = engine.out / f"solution.{ext}"
+            if path.is_file():
+                links[f"solution_{ext}"] = str(path)
+    return links
+
+
 def main():
+    token = announce.set(live)
+    try:
+        return cli()
+    finally:
+        announce.reset(token)
+
+
+def cli():
     parser = argparse.ArgumentParser(prog="marr", description="Multi-Agent Recursive Research with executable certificates")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(required=True, dest="command")
@@ -47,9 +72,11 @@ def main():
     lean.add_argument("problem")
     lean.add_argument("directory")
     lean.add_argument("--out", required=True)
-    watch = sub.add_parser("watch", help="Watch live events on a private loopback URL")
-    watch.add_argument("directory", help="Run output directory. It may not exist yet.")
-    watch.add_argument("--port", type=int, default=0, help="Local port, selected automatically by default")
+    viewer = sub.add_parser("watch", help="Watch live events on a private loopback URL or Codex Cloud preview")
+    viewer.add_argument("directory", help="Run output directory. It may not exist yet.")
+    viewer.add_argument("--port", type=int, default=0, help="Local port, selected automatically by default")
+    viewer.add_argument("--preview", action="store_true",
+                        help="Bind the authenticated Codex Cloud preview port from CODEX_PREVIEW_HOST")
     demo = sub.add_parser("demo", help="Test a census hypothesis and replay the result offline")
     demo.add_argument("--out", help="New output directory")
     demo.add_argument("--quiet", action="store_true")
@@ -207,20 +234,21 @@ def main():
                       f"{' and '.join(names)} exceed half by {answer['margin']:,} people.\n"
                       f"{result['usage']['subagents']} local roles · 0 model calls\n\n"
                       f"Report    {out.resolve() / 'report.html'}\n"
-                      f"Monitor   {out.resolve() / PRIVATE / 'monitor.html'}")
+                      f"Monitor   {engine.monitor.view.url}")
+                if "solution_pdf" in pages(engine):
+                    print(f"Solution  {out.resolve() / 'solution.pdf'}")
             else:
                 print(json.dumps({"status": "solved", "replayed": True, "study": problem["problem"],
                                   "hypothesis": trial["hypothesis"], "test": trial["test"], "claims": claims,
                                   "leading_pair": names, "margin_above_half": answer["margin"],
                                   "usage": result["usage"], "report": str(out / "report.html"),
-                                  "monitor": str(out / PRIVATE / "monitor.html")}, ensure_ascii=False, indent=2))
+                                  **pages(engine)}, ensure_ascii=False, indent=2))
             if not args.quiet:
                 print("Next, use marr run for your own goal or marr --help for all commands.",
                       file=sys.stderr)
             return 0
         if args.command == "watch":
-            from .watch import watch as serve_monitor
-            serve_monitor(args.directory, args.port)
+            watch(args.directory, args.port, preview=args.preview)
             return 0
         if args.command == "pr":
             revision = args.revision or subprocess.check_output(
@@ -306,7 +334,7 @@ def main():
                        "round": report["round"], "basis": report["root"].get("origin"),
                        "hypotheses": report["root"]["hypotheses"], "graph": str(out / "graph.json"),
                        "findings": str(out / "findings.json"), "regressions": str(out / "regressions.json"),
-                       "monitor": str(out / PRIVATE / "monitor.html"), "tree": str(out / "tree.json"),
+                       "tree": str(out / "tree.json"),
                        "report": str(out / "report.html"), "tasks": str(out / "tasks/REPORT.md")}
             from .reflection import propose
             experiments = propose([report])
@@ -320,6 +348,7 @@ def main():
                 summary["problem"] = str(out / "problem.json")
             if args.brief:
                 summary = receipt
+            summary.update(pages(engine))
         print(json.dumps(summary, ensure_ascii=False, indent=2))
         return {"solved": 0, "known": 2, "dead_end": 3, "paused": 5, "verified": 0, "conditional": 2}.get(summary.get("status"), 0)
     except (Exhausted, OSError, subprocess.CalledProcessError, ValueError, RuntimeError, KeyError, TypeError, AttributeError, IndexError, SyntaxError, RecursionError) as exc:

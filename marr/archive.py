@@ -2,6 +2,7 @@
 
 import re
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from .artifacts import relative
 from . import design, inquiry
@@ -124,6 +125,14 @@ def mini(node):
 
 def html(result):
     nodes = result["problems"]
+    solution = ""
+    if result["status"] == "solved":
+        solution = ('<section><h2>Accepted solution</h2><nav>'
+                    '<a class="pdf" href="solution.pdf">Open PDF</a>'
+                    '<a href="solution.html">Read on the web</a>'
+                    '<a href="solution.html#executive">Executive summary</a>'
+                    '<a href="solution.html#eli5">ELI5</a>'
+                    '<a href="solution.html#method">Method and checks</a></nav></section>')
     rows = []
     for key, n in nodes.items():
         scope = n["attempts"][-1].get("validation_scope") if n["attempts"] else None
@@ -140,8 +149,11 @@ def html(result):
             'color:#153248;margin:3em auto;padding:0 1em;max-width:900px}article,section{background:white;'
             'padding:1.5em;margin:1em 0;border-radius:14px}small,a{color:#066857}pre{white-space:pre-wrap}'
             'body{overflow-wrap:anywhere}.metrics{display:flex;flex-wrap:wrap;gap:1em}span{display:block}'
+            'nav{display:flex;align-items:center;gap:1em;flex-wrap:wrap}section h2{margin-top:0}'
+            '.pdf{padding:.65em 1.25em;border-radius:8px;background:#066857;color:white;'
+            'text-decoration:none;font-weight:650}.pdf:hover{background:#10463f}'
             '</style><small>MARR / 1.0</small><h1>Research report · ' + e(result["status"]) +
-            '</h1><a href="findings.json">Findings</a> · <a href="graph.json">Knowledge graph</a>'
+            '</h1>' + solution + '<a href="findings.json">Findings</a> · <a href="graph.json">Knowledge graph</a>'
             '<section><h2>Round ' + str(result["round"]) + '</h2>' + usage_panel(result["usage"]) +
             '</section>' + "".join(rows))
 
@@ -174,6 +186,13 @@ def write(result, out, blobs, *, linked=None):
                        ("regressions", result["regressions"])):
         (out / (name + ".json")).write_text(encode(data), encoding="utf-8")
     (out / "events.jsonl").write_text("".join(encode(e) + "\n" for e in result["events"]), encoding="utf-8")
+    if result["status"] == "solved":
+        from .solution import render
+        for name in ("solution.pdf", "solution.html"):
+            body = render(result, name, out)
+            with NamedTemporaryFile(dir=out, delete=False) as presentation:
+                presentation.write(body)
+            Path(presentation.name).replace(out / name)
     (out / "report.html").write_text(html(result), encoding="utf-8")
     atomic(out / "report.json", encode(result))
 

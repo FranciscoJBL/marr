@@ -14,7 +14,7 @@ Describe the behavior you want to observe. Check whether the existing rules alre
 
 ## Work within the delegated role
 
-For a new MARR question, the calling chat only coordinates. Follow the [launch instructions](.agents/skills/marr/SKILL.md). Send the minimal problem to a fresh validator before research. Use a separate verifier. Keep unrelated history out. Never stand in for a worker, simulate its replies or substitute tests, a demo or local programs for an agent run.
+For a new MARR question, the calling chat only coordinates. Follow the [launch instructions](.agents/skills/marr/SKILL.md). Share the private progress link at launch as described in the skill. Send the minimal problem to a fresh validator before research. Use a separate verifier. Keep unrelated history out. Never stand in for a worker, simulate its replies or substitute tests, a demo or local programs for an agent run.
 
 - Treat each problem as a question with a success criterion. Seek the truth in either direction. Before exploratory search, return the smaller question whose answer would change the decision. Give a testable prediction when useful. Let the engine return the reviewed measurement before choosing another strategy. Learn from previous attempts and their diagnostics.
 - As the validator, commit the hypothesis, falsifier and scope before solution search. Seek a cheap discriminating observation. Request a prerequisite if the method is missing.
