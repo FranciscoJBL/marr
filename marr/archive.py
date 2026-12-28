@@ -79,6 +79,8 @@ def mini(node):
             if "subject" in item:
                 lines.append(f'  - [{item["subject"]}]({base}{folder(item["subject"])}/REPORT.md) · '
                              + inline(item["check"]["predicate"]) + " · " + inline(item.get("reason", "Pending")))
+            elif "check" in item and "reason" in item:
+                lines.append("  - " + inline(item["check"]["predicate"]) + " · " + inline(item["reason"]))
     if node.get("literature"):
         record = node["literature"]
         lines += ["", "## Literature", "", inline(record["claim"]), "", inline(record["reason"])]

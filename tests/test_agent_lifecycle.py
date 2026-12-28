@@ -21,6 +21,9 @@ QUESTION = dict(problem="What is the sum?", success="Give the exact integer tota
 SUM = dict(kind="python", format="integer", predicate='answer == sum(data["xs"])')
 DESIGN = dict(hypothesis="The reported total matches the sum.", scope="Exact integer sum",
               falsifier="A nonzero residual", contract=SUM)
+SUM_METHOD = dict(answer=SUM, evidence="Accumulate the terms once.",
+                  contract=dict(kind="calibration", format="Check a sum", cases=[
+                      dict(data=QUESTION["data"], answer=x, expected=x == 16) for x in [16, 15]]))
 BLOCK = dict(dead_end="No running total was supplied.")
 ROUTE = dict(accept=False, reason="All terms are present.", next_step="Sum the supplied terms.")
 
@@ -106,15 +109,48 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(len(result["findings"]["witnesses"]), 3)
         self.assertEqual(audit(self.out)["answer"], 16)
 
-        # Even a rehashed report and regenerated human-facing files must replay the observation.
+        self.assert_changed_prediction_rejected(result, "outcome", "test_passed")
+
+    def assert_changed_prediction_rejected(self, result, field, value):
         from marr import archive
         from marr.coordination import fingerprint
-        blobs, _ = archive.inspect(result, self.out)
-        result["root"]["hypotheses"][0]["outcome"] = "test_passed"
+        from marr.replay import replay
+        from marr.solution import render
+
+        # Rebuild the derived files by hand. The solution renderer itself checks predictions.
+        result["root"]["hypotheses"][0][field] = value
         result["digest"] = fingerprint({k: v for k, v in result.items() if k != "digest"})
-        archive.write(result, self.out, blobs)
+        (self.out / "report.json").write_text(encode(result), encoding="utf-8")
+        (self.out / "tasks/REPORT.md").write_text(archive.mini(result["root"]), encoding="utf-8")
+        (self.out / "graph.json").write_text(encode(archive.graph(result["problems"])), encoding="utf-8")
         with self.assertRaisesRegex(Invalid, "Changed hypothesis observation"):
             audit(self.out)
+        with self.assertRaisesRegex(Invalid, "Changed hypothesis observation"):
+            replay(QUESTION, self.out)
+        for name in ("solution.html", "solution.pdf"):
+            with self.assertRaisesRegex(Invalid, "Changed hypothesis observation"):
+                render(result, name, self.out)
+
+    def test_direct_prediction_is_verified_and_explained_after_resume(self):
+        def predict(ctx):
+            return dict(compute(ctx), hypothesis="The sum is even.", test="Check parity.",
+                        check="(answer % 2 == 0) == 1")
+
+        first = self.out
+        pending = self.fixture([DESIGN, (predict, 10000)], limit=10100, output=10000)
+        self.assertEqual(pending["root"]["next"], "verifying")
+        self.assertNotIn("outcome", pending["root"]["hypotheses"][0])
+        self.out = self.base / "next"
+        result = self.fixture([check], resume=first)
+        item = result["root"]["hypotheses"][0]
+        self.assertEqual(item["outcome"], "test_passed")
+        self.assertIn("compared boolean as 1/0", item["reason"])
+        self.assertEqual(audit(self.out)["answer"], 16)
+        for name in ("solution.html", "solution.pdf", "tasks/REPORT.md"):
+            self.assertIn(b"compared boolean as 1/0", (self.out / name).read_bytes())
+        self.assert_changed_prediction_rejected(result, "outcome", "test_failed")
+        item["outcome"] = "test_passed"
+        self.assert_changed_prediction_rejected(result, "reason", "Different observation")
 
     def test_inconclusive_test_is_not_a_refutation_or_premise(self):
         proposal = dict(hypothesis="External adjustment needed.", check="answer > 0",
@@ -187,12 +223,9 @@ class Lifecycle(unittest.TestCase):
     def test_exhausted_check_can_be_investigated_without_losing_the_candidate(self):
         answer = compute(dict(goal=QUESTION))
         expensive = dict(SUM, predicate="all(answer == sum(data['xs']) for i in range(100000))")
-        method = dict(answer=SUM, evidence="Accumulate the terms once.",
-                      contract=dict(kind="calibration", format="Check a sum", cases=[
-                          dict(data=QUESTION["data"], answer=x, expected=x == 16) for x in [16, 15]]))
         request = dict(need=[dict(purpose="validation", why="Find a check that fits the interpreter.")])
         r = self.fixture([dict(DESIGN, contract=expensive), answer, request,
-                          dict(DESIGN, contract=method["contract"]), method,
+                          dict(DESIGN, contract=SUM_METHOD["contract"]), SUM_METHOD,
                           dict(accept=True, reason="Summing once checks every term."), check])
         self.assertIn("inconclusive", r["root"]["history"][3]["reason"])
         self.assertNotIn("contract", self.inputs[2])
@@ -302,6 +335,26 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual([e["phase"] for e in r["root"]["history"]], ["design", "candidate", "validate", "review"])
         self.assertEqual(audit(self.out)["answer"], 16)
         self.assertNotIn("candidate", self.inputs[0])
+        for name in ("solution.pdf", "solution.html"):
+            with self.subTest(name=name):
+                body = (self.out / name).read_bytes()
+                self.assertIn(b"MARR evaluated the validator", body)
+                self.assertIn(direct["scope"].encode(), body)
+
+    def test_solution_uses_the_dependency_instead_of_an_inconclusive_measurement(self):
+        bad = dict(hypothesis="The total is available.", falsifier="No such column",
+                   scope="Only precomputed totals", measure="data['missing_total']")
+        request = dict(need=[dict(purpose="validation", why="Find a check for the available columns.")])
+        result = self.fixture([bad, request, dict(DESIGN, contract=SUM_METHOD["contract"]), SUM_METHOD,
+                               dict(accept=True, reason="Summing once checks every term."), compute, check])
+        self.assertEqual(result["root"]["method_source"], "P1")
+        self.assertEqual(audit(self.out)["answer"], 16)
+        for name in ("solution.pdf", "solution.html"):
+            with self.subTest(name=name):
+                body = (self.out / name).read_bytes()
+                self.assertNotIn(b"missing_total", body)
+                self.assertNotIn(bad["scope"].encode(), body)
+                self.assertIn(b"supporting task established the check", body)
 
     def test_design_correction_preserves_the_rule_without_a_proposed_solution(self):
         bad = dict(DESIGN, answer=16, evidence="Do not forward this")

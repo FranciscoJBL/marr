@@ -1,18 +1,27 @@
-"""A prediction about a subproblem is decided before the parent's next turn."""
+"""Evaluate predictions against reviewed answers, both live and on replay."""
 
 import ast
 
-from .decisions import check_spec, scalar, text
+from . import validation
+from .decisions import check_spec, checked_method, scalar, text
 from .kernel import CMP, Machine, require
 
 
-PREDICTION = "Prediction v2"
+PREDICTION = "Prediction v3"
 
 
 def prediction(predicate, *, legacy=False):
-    # Commit the comparison rules before seeing the result. Old checks replay as written.
-    label = "Prediction" if legacy else PREDICTION
-    return check_spec(dict(kind="python", format=label, predicate=predicate), 0)
+    return _prediction(predicate, "Prediction" if legacy else PREDICTION)
+
+
+def _prediction(predicate, version):
+    # Preserve the exact predicate. Only new records pin the validated execution
+    # method, including the existing ordered evaluator for wide conjunctions.
+    check = dict(kind="python", format=version, predicate=predicate)
+    if version == PREDICTION:
+        return checked_method(check, 0)
+    require(version in ("Prediction", "Prediction v2"), "Unknown prediction version")
+    return check_spec(check, 0)
 
 
 class Prediction(Machine):
@@ -49,9 +58,9 @@ class Prediction(Machine):
 
 
 def evaluate(check, node):
-    machine = Prediction() if check["format"] == PREDICTION else Machine()
+    machine = Machine() if check["format"] == "Prediction" else Prediction()
     try:
-        passed = machine.check(0, check, node["goal"]["data"], scalar(node["answer"]))
+        passed = validation.evaluate(machine, 0, check, node["goal"]["data"], scalar(node["answer"]))
         outcome = "test_passed" if passed else "test_failed"
         reason = "Valid certificate" if passed else machine.failure
     except (ValueError, TypeError, KeyError, IndexError, ArithmeticError, SyntaxError, RecursionError) as exc:
@@ -83,6 +92,16 @@ def propose(engine, parent, reply):
     engine.remember(parent, "hypothesis", f"Test on {key} · {claim}")
 
 
+def direct_observation(item, node):
+    if "check" not in item or node["status"] != "solved":
+        return {}
+    result = evaluate(item["check"], node)
+    if item["check"]["format"] != PREDICTION:
+        # Historical direct predictions stored the verdict alone.
+        del result["reason"]
+    return result
+
+
 def observation(item, child):
     if child["status"] == "solved":
         return dict(evaluate(item["check"], child), binding=child["attempts"][-1]["review"]["binding"])
@@ -104,13 +123,17 @@ def observe(engine, parent):
 
 def inspect(parent, nodes):
     for item in parent["hypotheses"]:
-        if "subject" not in item:
-            continue
-        key = item["subject"]
-        require(key in parent["dependencies"], "Detached hypothesis")
-        child = nodes[key]
-        check = item["check"]
-        require(not child["level"] and item["test"] == child["goal"]["problem"] and
-                check == prediction(check["predicate"], legacy=check["format"] == "Prediction"), "Changed test or check")
+        if "check" in item or "subject" in item:
+            check = item.get("check")
+            require(type(check) is dict and check == _prediction(check.get("predicate"), check.get("format")),
+                    "Changed test or check")
+        if "subject" in item:
+            key = item["subject"]
+            require(key in parent["dependencies"], "Detached hypothesis")
+            child = nodes[key]
+            require(not child["level"] and item["test"] == child["goal"]["problem"], "Changed test or check")
+            expected = observation(item, child)
+        else:
+            expected = direct_observation(item, parent)
         stored = {k: item[k] for k in ("outcome", "reason", "binding") if k in item}
-        require(stored == observation(item, child), "Changed hypothesis observation")
+        require(stored == expected, "Changed hypothesis observation")

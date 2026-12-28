@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from . import inquiry
 from .coordination import fingerprint, hex_id, inherited_assumptions
 from .kernel import encode, require
 from .observe import clean
@@ -191,7 +192,11 @@ def blocks(result, directory):
     yield "label", "Research question"
     yield "text", goal["problem"]
     yield "label", "How it was reached"
+    # A dependency can replace a failed design without removing it from the history.
     design = (root.get("designs") or [{}])[-1]
+    if (root.get("origin") != "validator" or attempt.get("design") != fingerprint(design)
+            or encode(design.get("contract")) != encode(attempt["contract"])):
+        design = {}
     method = notes.get("method") or brief.get("method") or notes.get("explanation") or notes.get("algorithm")
     if not method and design.get("measure"):
         method = "MARR evaluated the validator's calculation on the supplied inputs. " + clean(design["measure"])
@@ -330,6 +335,7 @@ def render(result, filename, directory=None):
     require(final["passed"] is True and final["review"]["accept"] is True
             and final["review"]["by"] == "verifier" and final["candidate"] == root["candidate"]
             and encode(final["candidate"]["answer"]) == encode(root["answer"]), "Missing acceptance")
+    inquiry.inspect(root, result["problems"])
     content = blocks(result, directory)
     if filename == "solution.pdf":
         return pdf(content)
