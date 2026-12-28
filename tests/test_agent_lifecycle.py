@@ -543,7 +543,7 @@ class Lifecycle(unittest.TestCase):
         asyncio.run(engine.run(QUESTION))
         receipt = audit(self.out)
         self.assertEqual(receipt["stop"], "host_interrupted")
-        self.assertEqual(receipt["role_requests"], {"researcher": 1})
+        self.assertEqual(receipt["role_requests"], {"validator": 1})
         self.assertEqual(receipt["role_decisions"], {})
         self.assertEqual(receipt["host_decisions"], 0)
 
@@ -556,7 +556,7 @@ class Lifecycle(unittest.TestCase):
         asyncio.run(engine.run(QUESTION))
         receipt = audit(self.out)
         self.assertEqual(receipt["provider_calls"], 1)
-        self.assertEqual(receipt["role_requests"], {"researcher": 1})
+        self.assertEqual(receipt["role_requests"], {"validator": 1})
         self.assertEqual(receipt["role_decisions"], {})
         self.assertIsNone(receipt["tokens_used"])
 
@@ -565,8 +565,8 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(receipt["stop"], "host_interrupted")
         self.assertEqual(receipt["pending"], "verifying")
         self.assertIn("fresh isolated worker", receipt["reason"])
-        self.assertEqual(receipt["role_requests"], {"researcher": 1, "verifier": 1})
-        self.assertEqual(receipt["role_decisions"], {"researcher": 1})
+        self.assertEqual(receipt["role_requests"], {"validator": 1, "researcher": 1, "verifier": 1})
+        self.assertEqual(receipt["role_decisions"], {"validator": 1, "researcher": 1})
         # A legacy serial handoff stops at the first envelope failure.
         path = self.out / "report.json"
         record = json.loads(path.read_text())
@@ -575,5 +575,5 @@ class Lifecycle(unittest.TestCase):
         del record["digest"]
         record["digest"] = fingerprint(record)
         path.write_text(encode(record))
-        self.assertEqual(audit(self.out)["role_decisions"], {"researcher": 1})
+        self.assertEqual(audit(self.out)["role_decisions"], {"validator": 1, "researcher": 1})
         self.assertFalse(receipt["replayed"])
