@@ -30,7 +30,7 @@ class FileTests(unittest.TestCase):
             self.assertEqual(store.files["artifacts/researcher-1/" + record["name"]], raw)
 
     def test_no_partial_write_or_collision(self):
-        store, node = Attachments(), {"artifacts": []}
+        store, node = Attachments(limit=MAX_FILE), {"artifacts": []}
         valid = {"name": "README.md", "text": "MARR"}
         for invalid in [{"name": "readme.md", "text": ""}, {"name": "../other", "text": ""},
                         {"name": "bad", "base64": "!"}, {"name": "large", "text": "x" * (MAX_FILE + 1)},

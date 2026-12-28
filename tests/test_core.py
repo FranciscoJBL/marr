@@ -37,7 +37,7 @@ class KernelTests(unittest.TestCase):
         self.assertFalse(verify(proof("answer", 1))["accepted"])
 
     def test_invalid_values(self):
-        for x in [True, 1.5, None, 2**4096]:
+        for x in [1.5, float("inf"), 2**4096]:
             self.assertFalse(verify(proof("answer == answer", x))["accepted"])
 
     def test_disallowed_syntax(self):

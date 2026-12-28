@@ -91,7 +91,8 @@ class Delivery(unittest.TestCase):
         for length in (0, True, -1):
             with self.assertRaises(Invalid):
                 self.engine.resource(key, 0, length)
-        for bad in (0, True, 512001):
+        self.assertEqual(config({"limits": {"evidence_bytes": 512001}})["limits"]["evidence_bytes"], 512001)
+        for bad in (0, True, -1):
             with self.assertRaises(Invalid):
                 config({"limits": {"evidence_bytes": bad}})
 

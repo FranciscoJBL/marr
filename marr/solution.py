@@ -1,6 +1,8 @@
 """Two presentations of one public, accepted result. No model calls or replay."""
 
 import json
+from bisect import bisect_left
+from itertools import accumulate
 from pathlib import Path
 
 from . import inquiry
@@ -11,6 +13,7 @@ from .proof import digest
 from .report import e
 from .solution_pdf import pdf
 from .watch import regular
+from .wire import loads
 
 
 def explanation(node, directory):
@@ -23,13 +26,20 @@ def explanation(node, directory):
             raw = source.read()
         if digest(raw) != key:
             return {}
-        data = json.loads(raw)
+        data = loads(raw)
     except (OSError, ValueError, RecursionError):
         return {}
     if isinstance(data, str):
-        data = {"explanation": data}
+        try:
+            parsed = loads(data)
+        except (ValueError, RecursionError):
+            parsed = None
+        data = parsed if isinstance(parsed, dict) else {"explanation": data}
     if not isinstance(data, dict):
         return {}
+    # Only the named public fields are prose, never stringify an entire evidence object.
+    if isinstance(data.get("explanation"), dict):
+        data = {**data["explanation"], **data}
     fields = ("summary", "eli5", "method", "explanation", "algorithm", "observation", "reconstruction")
     return {k: clean(data[k].strip()) for k in fields
             if isinstance(data.get(k), str) and data[k].strip() and not data[k].lstrip().startswith(("{", "["))}
@@ -40,7 +50,7 @@ def schedule(data, answer, children, directory):
     jobs = data.get("jobs")
     limit = data.get("deadline")
     if not (isinstance(jobs, list) and isinstance(answer, list) and len(jobs) == len(answer) > 0
-            and type(limit) is int and 0 < limit < 10**9):
+            and type(limit) is int and 0 < limit):
         return
     machines = {}
     finishes = []
@@ -96,7 +106,7 @@ def schedule(data, answer, children, directory):
                 how="Add each step's length to its start time. Check that the next step waits its turn "
                     "and that two jobs never use the same machine at once. The latest finish sets the total time.",
                 chart=(f"Finish time by job · deadline {limit:,}", limit,
-                       [(f"Job {i}", t) for i, t in enumerate(finishes)]) if len(jobs) <= 20 else None)
+                       [(f"Job {i}", t) for i, t in enumerate(finishes)]))
 
 
 def coverage(data, answer):
@@ -106,15 +116,24 @@ def coverage(data, answer):
     names, sizes, targets = (data.get(k) for k in ("names", "n", "targets"))
     rank, counts = answer.get("rank"), answer.get("counts")
     if not (all(isinstance(x, list) for x in (names, sizes, targets, rank, counts))
-            and 2 <= len(names) == len(sizes) == len(rank) <= 1000 and len(counts) == len(targets) > 0
+            and 2 <= len(names) == len(sizes) == len(rank) and len(counts) == len(targets) > 0
             and all(isinstance(s, str) for s in names) and all(type(i) is int for i in rank)
             and sorted(rank) == list(range(len(names))) and all(type(n) is int and n > 0 for n in sizes)
             and [sizes[i] for i in rank] == sorted(sizes, reverse=True)
             and all(type(p) is int and 0 < p <= 100 for p in targets)
             and all(type(n) is int and 1 <= n <= len(names) for n in counts)
-            and sum(sizes) == data.get("total") and type(data["total"]) is int and data["total"] < 10**10
+            and sum(sizes) == data.get("total") and type(data["total"]) is int
             and type(answer.get("qualifying_pairs")) is int and 0 < answer["qualifying_pairs"] <= len(names)**2
             and type(answer.get("margin")) is int):
+        return
+    totals = list(accumulate(sizes[i] for i in rank))
+    if counts != [1 + bisect_left(totals, (data["total"] * p + 99) // 100) for p in targets]:
+        return
+    ordered = sorted(sizes)
+    half = (data["total"] + 1) // 2
+    pairs = sum(len(ordered) - bisect_left(ordered, half - size, i + 1)
+                for i, size in enumerate(ordered))
+    if pairs != answer["qualifying_pairs"]:
         return
     a, b = rank[:2]
     pair = sizes[a] + sizes[b]
@@ -135,39 +154,34 @@ def coverage(data, answer):
                 how="Take the biggest piles first. If they fall short of a target, swapping in a smaller pile "
                     "cannot help. The first time the total reaches the target tells us how few piles we need.",
                 chart=("Minimum regions by population target", len(names),
-                       [(f"{p}%", n) for p, n in zip(targets, counts)]) if len(counts) <= 20 else None)
+                       [(f"{p}%", n) for p, n in zip(targets, counts)]))
 
 
 def describe(goal, answer, children, directory):
     data = goal.get("data")
     if isinstance(data, dict):
-        brief = schedule(data, answer, children, directory) if "machine" in goal["problem"].lower() else None
-        if not brief and "region" in goal["problem"].lower():
+        brief = schedule(data, answer, children, directory)
+        if not brief:
             brief = coverage(data, answer)
         if brief:
             return brief
-    value = json.dumps(answer, ensure_ascii=False, sort_keys=True)
-    if isinstance(answer, bool):
-        value = "Yes" if answer else "No"
-    elif isinstance(answer, dict):
-        # Lead with short scalar findings even if the witness also includes a large table.
-        items = [f"{k.replace('_', ' ')} = {v}" for k, v in sorted(answer.items())
-                 if type(v) in (int, str) and len(str(v)) <= 64]
-        if items:
-            value = " · ".join(items[:3])
-    if isinstance(answer, list) and answer:
-        plain = f"The answer has {len(answer):,} parts."
-        first = json.dumps(answer[0], ensure_ascii=False, sort_keys=True)
-        if len(first) <= 90:
-            plain += f" The first is {first}."
-    elif len(value) <= 150:
-        plain = f"The answer is {value}."
+    title = "The accepted solution"
+    summary = None
+    if isinstance(answer, dict):
+        fields = [f"{k.replace('_', ' ')} = {v}" for k, v in sorted(answer.items())
+                  if type(v) in (int, bool)]
+        summary = " · ".join(fields) or None
+        plain = summary or "Read the accepted fields below against the goal. " + goal["success"]
+    elif isinstance(answer, list):
+        plain = f"The answer has {len(answer):,} parts. " + goal["success"]
     else:
-        plain = "The answer below passed the test set for this question."
-    title = value if len(value) <= 60 else "The accepted solution"
-    summary = value if 60 < len(value) <= 150 else None
-    if children:
-        plain += " First, the team tackled a smaller question. " + clean(children[0]["goal"]["problem"])
+        title = "Yes" if answer is True else "No" if answer is False else str(answer)
+        plain = f"The answer is {title}."
+    # Only attribute a specific contribution if a reviewed premise is tied to it.
+    for child in children:
+        if child.get("status") == "solved" and encode(child.get("answer")) == encode(answer):
+            plain += f" Supporting task {child['id']} independently checked this value."
+            break
     return dict(title=title, summary=summary, eli5=plain,
                 how="A program checked the answer against the rule for this question. "
                     "A separate reviewer then checked the result and accepted it.")
@@ -233,8 +247,13 @@ def blocks(result, directory):
         if item.get("reason"):
             yield "text", clean(item["reason"])
     for key in root.get("dependency_order", sorted(root["dependencies"])):
+        used = key in attempt["dependencies"]
         child = result["problems"][key]
-        yield "label", clean(f"Supporting task {key} · {child['status'].replace('_', ' ')}")
+        label = "Reviewed premise" if used else "Consultation"
+        yield "label", clean(f"{label} {key} · {child['status'].replace('_', ' ')}")
+        if used:
+            yield "text", clean(child["attempts"][-1]["review"]["reason"])
+            yield "code", child["attempts"][-1]["review"]["binding"]
         yield "text", clean(child["goal"]["problem"])
         yield "text", clean(child["reason"])
     for index, trial in enumerate(root["attempts"][:-1], 1):
@@ -281,10 +300,9 @@ def answer_text(answer):
         if all(isinstance(row, list) and len(row) == width and all(type(n) is int for n in row)
                for row in answer):
             size = max(len(str(n)) for row in answer for n in row)
-            if width * (size + 2) <= 77:
-                return "[[" + "],\n [".join(", ".join(f"{n:{size}}" for n in row) for row in answer) + "]]"
+            return "[[" + "],\n [".join(", ".join(f"{n:{size}}" for n in row) for row in answer) + "]]"
     body = json.dumps(answer, ensure_ascii=False, sort_keys=True)
-    if isinstance(answer, dict) and len(body) > 70:
+    if isinstance(answer, dict) and answer:
         chunks = [json.dumps({k: v}, ensure_ascii=False, sort_keys=True)[1:-1] for k, v in sorted(answer.items())]
         return "{\n  " + ",\n  ".join(chunks) + "\n}"
     return body

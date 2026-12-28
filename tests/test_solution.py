@@ -24,7 +24,7 @@ class Sum:
             return dict(answer=sum(values), evidence={
                 "summary": "Daily totals combined </p><script>alert(1)</script>",
                 "method": "Add the daily counts. (A + B) \\ total",
-                "eli5": "Put the piles together and count them. Bogotá 東京",
+                "eli5": "Put the piles together and count them. Bogotá 東京 Ελληνικά Київ π ≥ 3",
                 "thinking": "PRIVATE", "api_key": "PRIVATE",
             }, assumptions=["No double counting."])
         first, second = values
@@ -97,6 +97,9 @@ class Solution(unittest.TestCase):
         self.assertIn(rb"\(A + B\) \\ total", data)
         self.assertNotIn(b"PRIVATE", data)
         self.assertIn("Bogotá".encode("cp1252"), data)
+        self.assertIn(b"/BaseFont /DejaVuSans", data)
+        self.assertIn(b"/ToUnicode", data)
+        self.assertNotIn(rb"\\u03c0", data)
         self.assertIn(rb"\\u6771\\u4eac", data)
         start = int(data.splitlines()[-2])
         table = data[start:].splitlines()

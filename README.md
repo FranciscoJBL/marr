@@ -1,5 +1,7 @@
 # MARR · Multi-Agent Recursive Research
 
+[Design principle](docs/coordination.md) · Every restriction must earn its place. Remove unjustified limits. Keep spending, privacy, independent review, safe execution and evidence integrity enforceable.
+
 **A problem is the unit of research.** Give MARR a question, a success criterion, data and a token budget. A fresh validator commits a discriminating test before any search for an answer.
 
 The test may decide the question directly. Otherwise a researcher seeks evidence against the same criterion. A missing test or fact can become another problem with the same cycle. An independent verifier challenges passing evidence. Either polarity counts. A failed search leaves the question open. See [choosing a test](docs/architecture.md#choosing-a-test).

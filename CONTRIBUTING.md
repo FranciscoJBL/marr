@@ -1,5 +1,7 @@
 # Contributing to MARR
 
+**Every restriction must earn its place.** Identify the concrete failure it prevents, the affected route and the evidence that justifies enforcement. Remove an unjustified limit instead of raising it. Prefer a choice or a reversible default when the investigator can decide. Keep authorized spending, privacy, independent review, safe execution and evidence integrity enforceable. Test both a legitimate case the rule could block and an adverse case it must stop.
+
 A submission answers one research question. A person takes responsibility for the claim and a different person decides whether to merge it. Code, documentation, PRs and manuscripts are written in English.
 
 ## Who does what?
@@ -64,6 +66,10 @@ Disclose imported archives and counterexamples, decisions on disputed cases and 
 Inspect the [task tree and conversation history](docs/observability.md) locally. Keep `.marr/` and older private traces out of the PR. Check `tree.json`, the task reports and any excerpts for sensitive material. For a claim of prior consensus, inspect both sources, their independence, the scope of the claim and the review rationale. Disclose web queries and external costs in aggregate.
 
 Write `analysis.md` with a title and level-two headings `Abstract`, `Method`, `Results`, `Limitations` and `Sources`. Include the practical implication, any predictions, negative evidence and scope. Explain what the certificate covers and what needs a fresh calculation. Disclose any local assistant or model use outside the ledger. Inspect every generated attachment. Files excluded by Git ignore rules need particular scrutiny. Never force-add sensitive evidence.
+
+The paper command recognizes Markdown headings with optional closing hashes and underlined section titles. Inspect warnings about empty or repeated sections. To regenerate an existing manuscript safely, set `DRAFT=$(mktemp -d)` and run `python -m marr paper "$D" --out "$DRAFT/REPORT.new.md"`. Compare both versions, retain a copy of the original outside the study and replace the manuscript only after review.
+
+You can draft a report about an operational failure. Resolve that failure before requesting integration. For a solved format 5 study, the verifier must supply a `negative_control` that the check rejects. For prior work classified as `known`, review the saved source passages and rationale. Inspect every entry in `results/export.json` and all editorial inputs. The submission command reconstructs the study from Git blobs at HEAD, so an ignored or uncommitted input cannot complete it.
 
 ```sh
 python -m marr paper "$D" --out "$D/REPORT.md"

@@ -241,7 +241,7 @@ footer{min-height:51px;margin:0 12px 10px;padding:7px 10px;gap:8px}#clock{font-s
 </section>
 <main id="monitor">
 <div class="summary">
- <div class="grow"><div class="topic"><div class="eyebrow"><span id="mode">Research</span><span id="runDate"></span></div><div id="status"></div><span id="smallConnection" aria-hidden="true" style="display:none"></span></div><h1><button id="problem" data-node="R" disabled>Waiting for the first task…</button></h1></div>
+ <div class="grow"><div class="topic"><div class="eyebrow"><span id="mode">Research</span><span id="runDate"></span></div><div id="status"></div><button id="pendingWitness" class="control" data-node="R" hidden>Unverified candidate</button><span id="smallConnection" aria-hidden="true" style="display:none"></span></div><h1><button id="problem" data-node="R" disabled>Waiting for the first task…</button></h1></div>
  <div class="stats">
   <div class="unit"><b id="agents">0</b><span>Agents</span></div>
   <div class="unit"><b id="tasks">0</b><span>Tasks</span></div>
@@ -834,7 +834,7 @@ function inspect(){
      property('Stop reason',n.stop_kind)+property('Protocol diagnostics',n.protocol_errors)+property('Repair calls',n.repairs)+
      property('Parents',n.parents?.length?n.parents:null)+property('Dependencies',n.dependencies?.length?n.dependencies:null)+
      property('Supporting references',n.references?.length?n.references:null)+property('Decision history',n.history)+
-     property('Hypotheses',n.hypotheses?.length?n.hypotheses:null)+property('Exploration',n.exploration)+property('Unverified candidate',n.unverified_candidate)+
+     property('Hypotheses',n.hypotheses?.length?n.hypotheses:null)+property('Exploration',n.exploration)+property('Unverified candidate',n.unverified_candidate||(n.pending_candidate?(n.reason||'Not certified. Inspect the local report for the proposed answer.'):null))+
      property('Test timing',n.hypothesis_timing==='co_proposed'?'Exploratory · proposed with the candidate':null)+
      property('Prediction on this witness',n.claims?.hypothesis?.replaceAll('_',' '))+property('Prediction check',n.check)+
      property('Unverified assumptions',n.claims?.assumptions?.length?n.claims.assumptions:null)+
@@ -940,6 +940,9 @@ function draw(){
  $('mode').textContent=mode||'Run'
  $('runDate').textContent=started?' · '+new Date(started).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''
  $('status').innerHTML=root?badge(root.outcome==='conditional'?'conditional':root.status):''
+ const pending=$('pendingWitness')
+ pending.hidden=!(root?.pending_candidate||root?.unverified_candidate)||root.status==='solved'
+ pending.title=root?.reason||'Independent review has not certified this candidate.'
  const tasks=Object.values(nodes)
  function metric(id,n,name,many){
   $(id).textContent=count(n)

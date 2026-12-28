@@ -5,6 +5,7 @@ from .coordination import fingerprint
 from .decisions import binding, premises, proof, text
 from .design import discrepancy
 from .evidence import assess_review
+from .graph import premise_keys
 from .inquiry import direct_observation
 from .kernel import encode, require
 from .proof import Compiler, Verifier, digest, proof_path
@@ -17,15 +18,17 @@ def withdraw(engine, n, gap="The prior test was insufficient."):
         return
     rejected = n.pop("contract")
     if n["origin"] == "dependency":
-        n["method_failed"] = True
-    if n["origin"] != "validator":
-        ref = engine.store(n, encode({"contract": rejected}).encode())
+        failed = n.setdefault("failed_methods", [])
+        identity = fingerprint(rejected)
+        if identity not in failed:
+            failed.append(identity)
     if engine.validation_first:
         # A fresh design must not inherit the old answer, its evidence or a raw repair packet.
         n.pop("extra", None)
         n["gap"] = gap + " Seek a different discriminator or a prerequisite."
     elif n["origin"] != "validator":
-        n["extra"] = {"rejected_id": ref}
+        ref = engine.save_repair(n, "researcher", encode({"contract": rejected}).encode())
+        n["extra"] = {"rejected_id": ref, "repair_role": "researcher"}
     n.pop("origin")
     n.pop("method_source", None)
 
@@ -43,14 +46,17 @@ def validate(engine, n):
         return
     payload = proof(n, n["candidate"], engine.blobs)
     code = Compiler().build(payload)
-    ok, reason = Verifier().check(payload, code, engine.cfg["limits"]["verify_seconds"])
+    verdict = Verifier().inspect(payload, code, engine.cfg["limits"]["verify_seconds"])
+    ok, reason = verdict["accepted"], verdict["reason"]
     path = proof_path(n["id"], len(n["attempts"])+1)
     if engine.out:
         (engine.out / path).write_bytes(code)
     engine.emit(n, "compile", "Compiled certificate", file=path, sha256=digest(code))
     a = dict(by=n["author"], passed=ok, reason=reason, sha256=digest(code), file=path,
              contract=n["contract"], candidate=n["candidate"],
-             dependencies=sorted(k for k in n["dependencies"] if engine.nodes[k]["status"] == "solved"))
+             diagnostic={k: v for k, v in verdict.items() if k not in ("accepted", "reason")},
+             dependencies=premise_keys(n, engine.nodes),
+             consulted=sorted(k for k in n["dependencies"] if engine.nodes[k]["status"] == "solved"))
     if n["origin"] == "validator":
         a["design"] = fingerprint(n["designs"][-1])
     if "reuse" in n:
@@ -63,11 +69,25 @@ def validate(engine, n):
         n["status"] = "verifying"
     else:
         n["needs_revision"] = True
-        if reason in ("Invalid: Evaluation budget exhausted", "Certificate verification timed out"):
-            withdraw(engine, n, "The check exceeded the interpreter budget.")
+        if verdict["code"] in ("budget", "timeout", "invalid_result"):
+            withdraw(engine, n, "Inconclusive check (" + verdict["code"] + ").")
+            if "contract" not in n and not n["author"].startswith("validator-"):
+                n["retry_witness"] = True
             detail = ("The input check stays pinned." if "contract" in n else
                       "Supply a cheaper equivalent check or request validation.")
             engine.remember(n, "method", "Check inconclusive. Candidate retained. " + detail)
+
+
+def resolutions(disputes, reply, reason):
+    ids = [case["id"] for case in disputes]
+    supplied = reply.get("resolve", [])
+    require(type(supplied) in (list, dict) and all(type(k) is str for k in supplied)
+            and len(supplied) == len(ids) and set(supplied) == set(ids),
+            "Resolve each disputed negative once by ID or reject the method")
+    if isinstance(supplied, dict):
+        return {k: text(supplied[k], "resolution") for k in ids}
+    # A common argument may address multiple disputes. Archive it against every ID.
+    return {k: reason for k in ids}
 
 
 def review(engine, n, reply):
@@ -83,14 +103,17 @@ def review(engine, n, reply):
         return
     a = n["attempts"][-1]
     require(a["passed"] and "review" not in a, "Review requires an unreviewed passing validation")
-    if reply["accept"] and (n.get("disputes") or "resolve" in reply):
-        require(reply.get("resolve") == [c["id"] for c in n.get("disputes", [])],
-                "Explicitly resolve the disputed negatives by ID in resolve, or reject the method")
+    if "premises" in reply:
+        require(type(reply["premises"]) is list and all(type(k) is str for k in reply["premises"])
+                and sorted(reply["premises"]) == a["dependencies"], "Review the declared premises or reject")
+    resolved = resolutions(n.get("disputes", []), reply, reason) if reply["accept"] else {}
+    missing = text(reply["missing_check"], "missing_check") if "missing_check" in reply else None
     if not reply["accept"] and "counterexample" in reply:
         example = dict(n["candidate"], answer=reply["counterexample"])
         payload = proof(n, example, engine.blobs)
-        ok, _ = Verifier().check(payload, Compiler().build(payload))
-        require(ok, "Provide an actual false positive or omit counterexample")
+        result = Verifier().inspect(payload, Compiler().build(payload), engine.cfg["limits"]["verify_seconds"])
+        require(result["code"] not in ("timeout", "budget", "invalid_result"), "Counterexample check inconclusive")
+        require(result["accepted"], "Provide an actual false positive or omit counterexample")
     require(not {"validation_scope", "positive_passed"} & reply.keys(), "The engine determines validation scope")
     if reply["accept"]:
         a.update(assess_controls(n, a, reply, engine.blobs, engine.cfg["limits"]["verify_seconds"],
@@ -98,8 +121,15 @@ def review(engine, n, reply):
     if a["dependencies"] and "premises" not in a:
         # A pending review may have been resumed from an original format 5 archive.
         a["premises"] = premises(engine.nodes, a["dependencies"])
+    if resolved:
+        a["resolutions"] = resolved
     a["review"] = dict(accept=reply["accept"], reason=reason, binding=binding(n, a), by="verifier",
-                       resolved=reply.get("resolve", []))
+                       resolved=list(resolved))
+    if missing:
+        a["review"]["missing_check"] = missing
+        n["missing_check"] = missing
+    else:
+        n.pop("missing_check", None)
     engine.remember(n, "review", reason)
     if reply["accept"]:
         n.update(status="solved", answer=a["candidate"]["answer"])

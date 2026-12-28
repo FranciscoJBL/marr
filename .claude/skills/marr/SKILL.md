@@ -7,9 +7,13 @@ description: Use MARR to investigate a question using executable checks under a 
 
 Work in the user's language. Write project materials in English. In a MARR checkout, read AGENTS.md and CONTRIBUTING.md before editing. Use the installed `marr` command, or `python -m marr` from a trusted checkout. Run `marr --help` to discover the installed interface.
 
+## Design principle
+
+**Every restriction must earn its place.** Identify the concrete failure it prevents, the affected route and the evidence that justifies enforcement. Remove an unjustified limit instead of raising it. Prefer a choice or a reversible default when the investigator can decide. Keep authorized spending, privacy, independent review, safe execution and evidence integrity enforceable. Test both a legitimate case the rule could block and an adverse case it must stop.
+
 ## Coordinate a new investigation
 
-The calling chat coordinates. Use a fresh worker per decision. Pass only the question, success criterion, supplied data and constraints. Keep chat history and proposed answers out of design. A validator commits the hypothesis, falsifier and scope before search. A direct measurement may skip the researcher. A separate verifier challenges passing evidence.
+The calling chat coordinates. Use a fresh worker for each new responsibility. Pass only the question, success criterion, supplied data and constraints. Keep chat history and proposed answers out of design. Include the public definitions needed to understand a dependency. Keep predictions and proposed solutions away from the worker measuring them. A validator commits the hypothesis, falsifier and scope before search. A direct measurement may skip the researcher. A separate verifier challenges passing evidence.
 
 For a new problem use `marr run` with authorized model workers. Never substitute the demo, tests, mocks, a self-review or scripted agents. Reserve `marr demo` for an explicit demo and `marr study` for a requested local program study. If a provider cannot run, report the blocker. Do not silently switch modes.
 
@@ -47,7 +51,7 @@ marr run PROBLEM_JSON --config PRIVATE_CONFIG --max-tokens TOKENS --out RUN_DIR 
 
 Choose one route. For Claude Code substitute `--provider claude`. For a plain-language goal use `--goal "..." --success "..."` instead of a file. Preserve the original input for replay. A fresh budget requires fresh authorization. Never increase spending automatically. Use `--resume RUN_DIR` with a fresh allowance and output directory after authorization.
 
-When using authorized native workers without a provider CLI, use `marr handoff PROBLEM_JSON --out RUN_DIR --brief --quiet` only if the host can isolate fresh contexts and manage spending. Read `RUN_DIR/.marr/handoff/pending.json`. Send only the corresponding request.json path and response protocol to a fresh worker for each decision. Have that worker atomically write response.json beside the request with request ID in `request`, unique worker ID in `worker`, and the decision object in `reply`. Host costs are unknown to MARR.
+When using authorized native workers without a provider CLI, use `marr handoff PROBLEM_JSON --out RUN_DIR --brief --quiet` only if the host can isolate fresh contexts and manage spending. Read `RUN_DIR/.marr/handoff/pending.json`. Send only the corresponding request.json path and response protocol to an isolated worker. A worker may continue its own read or repair within the same role, task and phase. Have that worker atomically write response.json beside the request with request ID in `request`, unique worker ID in `worker`, and the decision object in `reply`. Host costs are unknown to MARR.
 
 Start with the checked receipt or `marr audit RUN_DIR`. Inspect relevant findings on demand. Distinguish a reviewed blocker from a pause and a supported negative answer. Report the stop reason and unused allowance. Keep working on feasible alternatives within the authorized round. Never spend to fill the quota. Report the answer, scope, unresolved assumptions, prediction outcomes, measured tokens, calls, account changes and unknown costs. Include the local report path.
 

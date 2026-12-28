@@ -4,17 +4,20 @@ import re
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .artifacts import relative
+from .artifacts import inventory, relative
 from . import design, inquiry
 from .handoff import Handoff
+from .graph import premise_keys
 from .assurance import assess_controls, check_stop, control
 from .config import Limits, goal
 from .coordination import fingerprint, hex_id, obligation, target_id
+from .evidence import inspect_literature
 from .decisions import SCOPE_FIELDS, binding, check_spec, dependency, premises, proof, signature
 from .kernel import encode, require
-from .proof import Compiler, Verifier, digest, proof_path
+from .proof import Verifier, digest, matches, proof_path
 from .regressions import check_accepted
 from .report import code, e, inline, usage_panel
+from .wire import loads
 
 TERMINAL = {"solved", "dead_end", "known"}
 
@@ -135,6 +138,15 @@ def html(result):
                     '<a href="solution.html#executive">Executive summary</a>'
                     '<a href="solution.html#eli5">ELI5</a>'
                     '<a href="solution.html#method">Method and checks</a></nav></section>')
+    elif result["status"] == "paused" and "candidate" in nodes["R"]:
+        from .observe import clean
+        root = nodes["R"]
+        reason = root.get("reason") or "Independent review is incomplete."
+        solution = ('<section><h2>Unverified candidate</h2>'
+                    '<p>This proposal has no final certification.</p>'
+                    f'<p>{e(clean(reason))}</p>'
+                    '<details><summary>Inspect proposed answer</summary>'
+                    + code(clean(root["candidate"]["answer"])) + '</details></section>')
     rows = []
     for key, n in nodes.items():
         scope = n["attempts"][-1].get("validation_scope") if n["attempts"] else None
@@ -168,6 +180,65 @@ def graph(nodes):
             for k, n in nodes.items()}
 
 
+def views(result, out):
+    """Render from canonical order so a reloaded record produces identical presentations."""
+    from .observe import snapshot
+    result = loads(encode(result))
+    yield "events.jsonl", "".join(encode(e) + "\n" for e in result["events"]).encode()
+    yield "report.html", html(result).encode()
+    if "monitor" in result:
+        yield "tree.json", encode(snapshot(result)).encode()
+    if result["status"] == "solved":
+        from .solution import render
+        for name in ("solution.pdf", "solution.html"):
+            yield name, render(result, name, out)
+
+
+def manifest(result, presentations):
+    """An inventory for human inspection, separate from the scientific record."""
+    core = ["report.json", "findings.json", "regressions.json", "graph.json"]
+    core.extend("knowledge/" + key for key in result["knowledge"])
+    for key, node in result["problems"].items():
+        path = folder(key)
+        core.append(path + "/REPORT.md")
+        core.extend(path + "/" + relative(a) for a in node["artifacts"])
+        core.extend(a["file"] for a in node["attempts"])
+    return dict(version=1, record=result["digest"], core=sorted(core), views=presentations,
+                optional_inputs=["problem.json"],
+                review="Inspect every file for confidential material and publication rights before sharing.")
+
+
+def check_views(result, out):
+    """Check derived copies only at export. Core replay stays independent of presentation versions."""
+    from .observe import PRIVATE_DIRS
+    expected = {}
+    for name, body in views(result, out):
+        path = out / name
+        require(not path.is_symlink() and path.is_file() and path.stat().st_size == len(body)
+                and path.read_bytes() == body, f"Stale or missing presentation {name}")
+        expected[name] = digest(body)
+    listing = manifest(result, expected)
+    names = set(listing["core"]) | set(expected)
+    # The CLI expands inline questions and --data-file into a separate input copy.
+    question = out / "problem.json"
+    if question.exists():
+        require(not question.is_symlink() and question.is_file()
+                and encode(goal(loads(question.read_bytes()))) == encode(result["root"]["goal"]),
+                "Changed optional problem copy")
+        names.add("problem.json")
+    if "monitor" in result:
+        index = out / "export.json"
+        require(not index.is_symlink() and index.is_file()
+                and index.read_bytes() == encode(listing).encode(), "Stale export manifest")
+        names.add("export.json")
+    for path in out.rglob("*"):
+        name = path.relative_to(out)
+        if name.parts[0] in PRIVATE_DIRS:
+            continue
+        require(not path.is_symlink() and (path.is_dir() or name.as_posix() in names),
+                f"Unexpected public file {name}")
+
+
 def write(result, out, blobs, *, linked=None):
     from .observe import atomic
     if linked is None:
@@ -187,19 +258,18 @@ def write(result, out, blobs, *, linked=None):
     for name, data in (("findings", result["findings"]), ("graph", graph(result["problems"])),
                        ("regressions", result["regressions"])):
         (out / (name + ".json")).write_text(encode(data), encoding="utf-8")
-    (out / "events.jsonl").write_text("".join(encode(e) + "\n" for e in result["events"]), encoding="utf-8")
-    if result["status"] == "solved":
-        from .solution import render
-        for name in ("solution.pdf", "solution.html"):
-            body = render(result, name, out)
-            with NamedTemporaryFile(dir=out, delete=False) as presentation:
-                presentation.write(body)
-            Path(presentation.name).replace(out / name)
-    (out / "report.html").write_text(html(result), encoding="utf-8")
+    presentations = {}
+    for name, body in views(result, out):
+        with NamedTemporaryFile(dir=out, delete=False) as presentation:
+            presentation.write(body)
+        Path(presentation.name).replace(out / name)
+        presentations[name] = digest(body)
+    if not linked:
+        atomic(out / "export.json", encode(manifest(result, presentations)))
     atomic(out / "report.json", encode(result))
 
 
-def inspect(result, path):
+def inspect(result, path, *, attachment_bytes=None):
     """Never import code or follow paths from a checkpoint."""
     root = Path(path)
     nodes = result["problems"]
@@ -207,24 +277,40 @@ def inspect(result, path):
             and result["status"] == nodes["R"]["status"], "Changed root")
     require(result["digest"] == fingerprint({k: v for k, v in result.items() if k != "digest"}),
             "Run record changed")
+    if "stop_codes" in result:
+        codes = result["stop_codes"]
+        require(result["status"] == "paused" and type(codes) is list and codes
+                and all(type(code) is str and code for code in codes)
+                and len(set(codes)) == len(codes)
+                and ("interrupted" in codes) == ("interrupted" in result)
+                and (not result["usage"].get("unconfirmed_reservation") or "unreconciled_usage" in codes),
+                "Invalid stop codes")
     require(nodes["R"]["level"] == 0 and "target" not in nodes["R"], "Changed problem type")
     if "run_id" in result:
         require(re.fullmatch("[0-9a-f]{32}", result["run_id"]), "Invalid run identity")
     timeout = Limits.parse(result["settings"]["limits"]).verify_seconds
+    sizes = inventory(nodes, result["settings"]["limits"], attachment_bytes)
     files = set()
 
-    def read(name):
+    def read(name, size=None):
         dest = root
         for part in Path(name).parts:
             dest /= part
             require(not dest.is_symlink(), "Linked archive entry")
+        require(dest.is_file(), "Expected ordinary archive file")
         files.add(str(name))
-        return dest.read_bytes()
+        if size is None:
+            return dest.read_bytes()
+        require(dest.stat().st_size == size, "Changed artifact size")
+        with dest.open("rb") as stream:
+            data = stream.read(size + 1)
+        require(len(data) == size, "Changed artifact size")
+        return data
 
     blobs = {}
     for ref in result["knowledge"]:
         require(hex_id(ref), "Invalid evidence ID")
-        data = read("knowledge/" + ref)
+        data = read("knowledge/" + ref, sizes.get(ref))
         require(digest(data) == ref, "Changed evidence")
         blobs[ref] = data
     incoming = {k: [] for k in nodes}
@@ -235,12 +321,11 @@ def inspect(result, path):
         if result["settings"].get("agent_review"):
             check_stop(n)
         if n["status"] == "known":
-            require("literature" in n and n["literature"]["confidence"] == "high"
-                    and n["literature"]["score"] == 3, "Unreviewed source claim")
+            inspect_literature(n, result)
         if n["status"] == "paused":
             require(n.get("next") in ("investigating", "verifying", "literature", "assessing"), "Invalid pending decision")
             if n["next"] == "literature":
-                require(n.get("literature", {}).get("score") == 2, "Missing source review material")
+                inspect_literature(n, result)
         else:
             require("next" not in n, "Unexpected pending decision")
         if "candidate" in n:
@@ -251,7 +336,7 @@ def inspect(result, path):
         design.inspect(n)
         require(set(n["references"]) <= blobs.keys(), "Missing supporting evidence")
         for a in n["artifacts"]:
-            data = read(path + "/" + relative(a))
+            data = read(path + "/" + relative(a), a["size"])
             require(data == blobs[a["sha256"]] and len(data) == a["size"], "Changed artifact")
         if "dependency_order" in n:
             order = n["dependency_order"]
@@ -283,7 +368,10 @@ def inspect(result, path):
             if "contract" in n["goal"]:
                 require(a["contract"] == n["goal"]["contract"], "Changed fixed method")
             trial = dict(n, contract=a["contract"])
-            require(set(a["dependencies"]) <= n["dependencies"].keys()
+            consulted = a.get("consulted", a["dependencies"])
+            require(type(consulted) is list and all(type(k) is str for k in consulted)
+                    and len(set(consulted)) == len(consulted)
+                    and set(a["dependencies"]) <= set(consulted) <= n["dependencies"].keys()
                     and re.fullmatch(r"(researcher|validator)-[1-9][0-9]*", a["by"])
                     and ("design" in a or a["by"].startswith("researcher-")), "Invalid validation provenance")
             if "source" in a:
@@ -292,11 +380,31 @@ def inspect(result, path):
                         and source["scope"] == target_id(n) and hex_id(source["proof"]),
                         "Unknown witness source")
             if "premises" in a:
-                require(a["premises"] == premises(nodes, a["dependencies"]), "Changed reviewed premise")
+                if any("superseded" in prior for k in a["dependencies"] for prior in nodes[k]["attempts"]):
+                    # Historical attempts keep their original reviewed bindings through a reopening.
+                    require(set(a["premises"]) == set(a["dependencies"]) and all(
+                        any(prior.get("review", {}).get("accept") is True and
+                            prior["review"]["binding"] == binding_id for prior in nodes[k]["attempts"])
+                        for k, binding_id in a["premises"].items()), "Changed reviewed premise")
+                else:
+                    require(a["premises"] == premises(nodes, a["dependencies"]), "Changed reviewed premise")
             payload = proof(trial, candidate, blobs)
-            require(Compiler().build(payload) == code_bytes, "Certificate differs from candidate")
-            ok, _ = Verifier().check(payload, code_bytes, timeout)
-            require(ok is a["passed"], "Validation verdict changed")
+            require(matches(payload, code_bytes), "Certificate differs from candidate")
+            diagnostic = a.get("diagnostic", {})
+            require(type(diagnostic) is dict, "Invalid validation diagnostic")
+            if diagnostic.get("code") in ("timeout", "invalid_result"):
+                # A later machine can finish earlier. This trial never established a verdict.
+                require("review" not in a and a["passed"] is False
+                        and diagnostic == dict(code=diagnostic["code"], path=[], steps=None),
+                        "Inconclusive trial cannot support a review")
+                ok = False
+            else:
+                verdict = Verifier().inspect(payload, code_bytes, timeout)
+                ok = verdict["accepted"]
+                require(ok is a["passed"], "Validation verdict changed")
+                if "diagnostic" in a:
+                    expected = {k: v for k, v in verdict.items() if k not in ("accepted", "reason")}
+                    require(encode(expected) == encode(diagnostic), "Changed validation diagnostic")
             if "review" in a:
                 review = a["review"]
                 require(ok and review["by"] == "verifier"
@@ -310,14 +418,33 @@ def inspect(result, path):
                             "Validation scope or control changed")
                 elif "negative_control" in a or (accepted and required):
                     control(n, a, a, blobs, timeout)
+            if "superseded" in a:
+                require(accepted and type(a["superseded"]) is int and 1 < a["superseded"] <= result["round"]
+                        and any(e["phase"] == "reopen" and e["round"] == a["superseded"] for e in n["history"]),
+                        "Invalid superseded review")
+                accepted = False
             visited.append(a["file"])
         require((n["status"] == "solved") == accepted, "Missing independent acceptance")
         if accepted or n.get("next") == "verifying":
             if n["attempts"] and "source" in n["attempts"][-1]:
                 require(n.get("reuse") == n["attempts"][-1]["source"], "Detached witness source")
-            solved = sorted(k for k in n["dependencies"] if nodes[k]["status"] == "solved")
+            if n.get("origin") == "import" and "consulted" in a:
+                assessment = a["candidate"].get("method_assessment", {})
+                source = n.get("imported_method")
+                require(source and assessment.get("source") == source, "Detached imported method")
+                applies = assessment["applies"]
+                terms = source["assumptions"]
+                require(type(applies) is list and set(applies) <= set(terms)
+                        and set(applies) <= set(a["candidate"]["assumptions"])
+                        and (set(applies) == set(terms) or
+                             (type(assessment.get("reason")) is str and assessment["reason"].strip())),
+                        "Unaccounted method assumptions")
+            solved = premise_keys(n, nodes)
             require(n["attempts"] and a["dependencies"] == solved and
-                    all(nodes[k]["status"] in TERMINAL for k in n["dependencies"]), "Pending dependencies")
+                    all(edge.get("optional") or nodes[k]["status"] in TERMINAL
+                        for k, edge in n["dependencies"].items()), "Pending dependencies")
+            if "premises" in a:
+                require(a["premises"] == premises(nodes, solved), "Changed reviewed premise")
         if accepted:
             check_accepted(n, result["regressions"], blobs, timeout)
             require(encode(n["answer"]) == encode(a["candidate"]["answer"]) and n["contract"] == a["contract"]
@@ -372,6 +499,10 @@ def record(engine):
                   root=root, problems=engine.nodes, knowledge=sorted(engine.blobs), status=root["status"],
                   usage=usage, settings=public, events=engine.events, findings=index(engine.nodes),
                   imports=engine.knowledge.imports, regressions=list(engine.knowledge.negatives.values()))
+    if root["status"] == "paused":
+        result["stop_codes"] = engine.round.stop_codes or ["pending"]
+    result["monitor"] = dict(started=engine.monitor.tree["started"], elapsed_ms=engine.monitor.ms,
+                             messages=engine.monitor.count, trace=engine.monitor.trace)
     result["digest"] = fingerprint(result)
     return result
 

@@ -11,10 +11,59 @@ from .kernel import encode
 PRIVATE = ".marr"
 LEGACY_PRIVATE = ".lighthouse"
 PRIVATE_DIRS = frozenset((PRIVATE, LEGACY_PRIVATE))
-SENSITIVE = re.compile(r"(?:^|[_-])(?:authorization|cookie|secret|access_token|refresh_token|api_?key|"
-                       r"private_key|token|password|credentials|client_secret|session_token)$", re.I)
+SENSITIVE = re.compile(r"(?:^|[_-])(?:authorization|cookie|secret|access[_-]?token|refresh[_-]?token|api[_-]?key|"
+                       r"private[_-]?key|token|password|credentials|client[_-]?secret|session[_-]?token)$", re.I)
 HIDDEN = {"reasoning", "reasoning_content", "chain_of_thought", "thinking", "analysis_trace",
           "private_reasoning", "encrypted_content", "thoughts", "analysis", "chainofthought", "reasoningcontent"}
+SECRET = re.compile(r"""\b(?:Bearer\s+|sk-|gh[pousr]_|github_pat_)[a-z0-9._~+/=-]+"""
+                    r"""|(?:^|[\s"'?&])(?:api[_-]?key|password|authorization|access[_-]?token|client[_-]?secret)"""
+                    r"""["']?\s*[:=]\s*["']?(?:Bearer\s+)?[^\s"',}\]&]+"""
+                    r"""|-----BEGIN [\w ]*PRIVATE KEY-----.*?(?:-----END [\w ]*PRIVATE KEY-----|\Z)""",
+                    re.I | re.S)
+PRIVATE_FIELDS = {k.replace("_", "") for k in HIDDEN}
+TREE_FIELDS = ("id", "parent", "parents", "depth", "kind", "phase", "status", "attempts", "dependencies",
+               "started", "number", "subject", "outcome", "pending_candidate")
+
+
+def private_field(key):
+    return re.sub(r"[\s_-]", "", key.casefold()) in PRIVATE_FIELDS
+
+
+def public_evidence(value):
+    """Exclude reserved metadata at ingress. Never modify a bound certificate or a supplied attachment."""
+    if isinstance(value, dict):
+        return {k: public_evidence(v) for k, v in value.items() if not private_field(k) and not SENSITIVE.search(k)}
+    if isinstance(value, list):
+        return [public_evidence(v) for v in value]
+    if isinstance(value, str) and value.lstrip().startswith(("{", "[")):
+        try:
+            obj = json.loads(value)
+            filtered = public_evidence(obj)
+            if filtered != obj:
+                return encode(filtered)
+        except (ValueError, RecursionError):
+            pass
+    return value
+
+
+def confidential(data):
+    """Reject detectable secrets at export. Never rewrite evidence to force a pass."""
+    if isinstance(data, dict):
+        return any(private_field(k) or SENSITIVE.search(k) or SECRET.search(k) or confidential(v)
+                   for k, v in data.items())
+    if isinstance(data, list):
+        return any(map(confidential, data))
+    if isinstance(data, str):
+        if SECRET.search(data):
+            return True
+        if data.lstrip().startswith(("{", "[", '"')):
+            try:
+                return confidential(json.loads(data))
+            except RecursionError:
+                return True
+            except ValueError:
+                pass
+    return False
 
 
 def clean(data):
@@ -23,27 +72,55 @@ def clean(data):
         out = {}
         for k, v in data.items():
             key = str(k)
-            if key.lower() in HIDDEN:
+            if private_field(key):
                 continue
             if SENSITIVE.search(key):
                 out[key] = "[redacted]"
-            elif key in ("explanation", "evidence") and isinstance(v, str) and v.startswith(("{", "[")):
-                # Apply the same journal filters after the candidate's JSON was packed into text.
-                try:
-                    structured = json.loads(v)
-                    out[key] = encode(clean(structured)) if encode(structured) == v else clean(v)
-                except (ValueError, RecursionError):
-                    out[key] = clean(v)
             elif key == "artifacts" and isinstance(v, list):
-                out[key] = [a.get("name") for a in v if isinstance(a, dict)]
+                out[key] = [clean(a["name"]) for a in v if isinstance(a, dict) and type(a.get("name")) is str]
             else:
-                out[key] = clean(v)
+                out[SECRET.sub("[redacted]", key)] = clean(v)
         return out
     if isinstance(data, (list, tuple)):
         return [clean(value) for value in data]
     if isinstance(data, str):
-        return re.sub(r"(?i)\b(Bearer\s+|sk-)[a-z0-9._~+/-]{8,}", "[redacted]", data)
+        if data.lstrip().startswith(("{", "[")):
+            try:
+                obj = json.loads(data)
+                filtered = clean(obj)
+                if obj != filtered:
+                    return encode(filtered)
+            except (ValueError, RecursionError):
+                if re.search(r'(?i)(?:reasoning|thinking|chain[_-]?of[_-]?thought|secret|password|api[_-]?key)', data):
+                    return "[redacted]"
+        return SECRET.sub("[redacted]", data)
     return data
+
+
+def metadata(node):
+    """Shared live trees and metadata journals carry no problem, evidence or decision text."""
+    return {k: node[k] for k in TREE_FIELDS if k in node}
+
+
+def snapshot(result):
+    """Rebuild the shareable final tree from the inspected record, without a journal."""
+    nodes = {}
+    for key, node in result["problems"].items():
+        parents = node["parents"]
+        common = dict(depth=node["depth"], started=node["started"])
+        nodes[key] = dict(common, id=key, parent=parents[0] if parents else None, parents=parents,
+                          kind="formalization" if node["level"] else "task", status=node["status"],
+                          phase=node["status"], attempts=len(node["attempts"]),
+                          pending_candidate="candidate" in node and node["status"] != "solved",
+                          dependencies=node.get("dependency_order", sorted(node["dependencies"])))
+        for i, item in enumerate(node["hypotheses"], 1):
+            ident = f"{key}.H{i}"
+            nodes[ident] = dict(common, id=ident, parent=key, kind="hypothesis", phase="hypothesis", number=i,
+                                status=item.get("outcome", "untested"),
+                                **{k: item[k] for k in ("subject", "outcome") if k in item})
+    info = result["monitor"]
+    return dict(version=1, mode=result["mode"], status=result["status"], nodes=nodes,
+                started=info["started"], elapsed_ms=info["elapsed_ms"], messages=info["messages"])
 
 
 def atomic(path, content):
@@ -110,7 +187,7 @@ def public_event(entry):
         keys = ("id", "parent", "parents", "depth", "kind", "problem", "success", "phase",
                 "status", "reason", "dependencies", "attempts", "history", "method_source",
                 "started", "hypothesis", "hypotheses", "outcome", "test", "subject", "number",
-                "api", "subscription")
+                "api", "subscription", "pending_candidate")
         event["changes"] = []
         columns = {"hypotheses": ("timing", "hypothesis", "test", "subject", "outcome", "reason"),
                    "history": ("phase", "reason", "round")}
@@ -161,9 +238,10 @@ class Monitor:
             current = self.nodes.setdefault(change["id"], {})
             current.update(change)
         self.tree.update(elapsed_ms=self.ms, messages=self.count)
-        self.append("tree", changes=changes)
+        self.append("tree", changes=[metadata(n) for n in changes] if self.trace == "metadata" else changes)
         if self.output:
-            atomic(self.output / "tree.json", encode(self.tree))
+            public = dict(self.tree, nodes={k: metadata(n) for k, n in self.nodes.items()})
+            atomic(self.output / "tree.json", encode(public))
 
     def message(self, node, kind, sender, receiver, body, **extra):
         self.count += 1
@@ -175,6 +253,9 @@ class Monitor:
             extra["fields"] = [key for key in ACTIONS if key in details]
         if extra.get("call") in self.owners:
             extra["agent_id"] = self.owners[extra["call"]]
+        if kind == "request" and isinstance(body, dict):
+            # Repair copies and file pages can contain arbitrary text or binary data.
+            body = {k: v for k, v in body.items() if k not in ("rejected", "resource", "previous_resources")}
         self.append("message", number=self.count, node=node, depth=self.nodes[node]["depth"],
                     kind=kind, sender=sender, receiver=receiver,
                     body=clean(body) if self.trace == "full" else None, **extra)
@@ -188,5 +269,4 @@ class Monitor:
             "agents", "subagents", "subdivisions", "repairs", "instruction_chars", "context_chars",
             "input_tokens", "cached_tokens", "uncached_input_tokens", "cache_write_tokens", "output_tokens",
             "reasoning_tokens", "nonreasoning_output_tokens", "repair_tokens", "total_tokens", "cost_usd") if k in usage})
-        if self.output:
-            atomic(self.output / "tree.json", encode(self.tree))
+        # archive.write published the deterministic final snapshot before report.json.

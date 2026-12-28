@@ -1,8 +1,8 @@
 """Opt-in local selections of immutable archives. Never scan an ambient workspace."""
 
-import json
 from pathlib import Path
 
+from .wire import loads
 from .coordination import Knowledge, hex_id
 from .kernel import encode, require
 
@@ -11,7 +11,7 @@ def selection(manifest):
     if manifest is None:
         return {}
     path = Path(manifest)
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = loads(path.read_text(encoding="utf-8"))
     require(type(data) is dict and set(data) == {"version", "archives"}
             and type(data["version"]) is int and data["version"] == 1
             and type(data["archives"]) is dict and data["archives"], "Invalid memory selection")
@@ -28,12 +28,12 @@ def selection(manifest):
     return pins
 
 
-def catalog(directories, destination=None):
+def catalog(directories, destination=None, *, attachment_bytes=None):
     """Save only relative paths and fingerprints. All judgments are rebuilt at use time."""
     paths = list(dict.fromkeys(Path(p).resolve(strict=True) for p in directories))
     require(paths, "Select at least one archive")
     knowledge = Knowledge()
-    knowledge.load(paths, [], [], current=True)
+    knowledge.load(paths, [], [], current=True, attachment_bytes=attachment_bytes)
     if destination is not None:
         path = Path(destination)
         base = path.parent.resolve(strict=True)

@@ -4,7 +4,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing a submission. This file 
 
 ## Design framework behavior
 
-Describe the behavior you want to observe. Check whether the existing rules already produce it or whether removing a restriction would be enough. Prefer the smallest general rule that can work. Explain how it interacts with existing rules, test an adverse case and use an explicit procedure when the simpler approach is insufficient. Keep the spending ceiling, independent review, privacy and evidence integrity enforceable. See [coordination rules](docs/coordination.md).
+**Every restriction must earn its place.** Identify the concrete failure it prevents, the affected route and the evidence that justifies enforcement. Remove an unjustified limit instead of raising it. Prefer a choice or a reversible default when the investigator can decide. Keep authorized spending, privacy, independent review, safe execution and evidence integrity enforceable. Test both a legitimate case the rule could block and an adverse case it must stop.
+
+Describe the behavior you want to observe. Check whether the existing rules already produce it or whether removing a restriction would be enough. Prefer the smallest general rule that can work. Explain how it interacts with existing rules, test an adverse case and use an explicit procedure when the simpler approach is insufficient. See [coordination rules](docs/coordination.md).
 
 ## Choose the unit of work
 

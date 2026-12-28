@@ -2,10 +2,10 @@
 
 from collections import Counter, defaultdict
 from copy import deepcopy
-import json
 from itertools import permutations
 from pathlib import Path
 
+from .wire import loads
 from .archive import inspect
 from .coordination import fingerprint
 from .kernel import Invalid, require
@@ -14,7 +14,7 @@ from .meter import measurements, tickets
 
 def load(path):
     directory = Path(path)
-    record = json.loads((directory / "report.json").read_text(encoding="utf-8"))
+    record = loads((directory / "report.json").read_text(encoding="utf-8"))
     require(record["version"] == 5, "Reflection needs format 5 results")
     blobs, _ = inspect(record, directory)
     sizes = {}
@@ -61,6 +61,24 @@ def arm(record):
     return fingerprint([scope(record), record["settings"], record["imports"]])
 
 
+# Only vary one effective, non-authority setting. Never propose more spending or tools.
+INTERVENTIONS = {
+    "evidence_bytes": "evidence window", "peer_hints": "peer suggestions",
+    "verify_seconds": "validation deadline", "study_seconds": "local program deadline",
+    "max_parallel": "concurrent dispatches", "max_agents": "local program slots",
+    "max_output_tokens": "chat output allowance",
+}
+
+
+def applicable(settings, factor):
+    backend = settings["backend"]
+    if factor in ("study_seconds", "max_agents"):
+        return backend == "study"
+    if factor in ("max_parallel", "max_output_tokens"):
+        return backend == "chat"
+    return factor in INTERVENTIONS
+
+
 def plan(record, factor, trial, evidence, hypothesis, metric="decisions"):
     settings = deepcopy(record["settings"])
     imports = []
@@ -68,7 +86,7 @@ def plan(record, factor, trial, evidence, hypothesis, metric="decisions"):
         baseline = []
         imports = [trial]
     else:
-        fields = settings["limits"] if factor == "evidence_bytes" else settings
+        fields = settings if factor == "peer_hints" else settings["limits"]
         baseline, fields[factor] = fields[factor], trial
     design = dict(question=fingerprint(record["root"]["goal"]), factor=factor,
                   control=baseline, trial=trial, primary=metric, measures=sorted(costs(record)),
@@ -81,9 +99,11 @@ def contrasts(records):
     """Let observed differences suggest either direction, even without a known symptom."""
     groups = defaultdict(lambda: defaultdict(list))
     for run, r in records:
-        for factor in ("evidence_bytes", "peer_hints"):
+        for factor in INTERVENTIONS:
+            if not applicable(r["settings"], factor):
+                continue
             fixed = deepcopy(r["settings"])
-            fields = fixed["limits"] if factor == "evidence_bytes" else fixed
+            fields = fixed if factor == "peer_hints" else fixed["limits"]
             if factor not in fields:
                 continue
             value = fields.pop(factor)
@@ -104,7 +124,7 @@ def contrasts(records):
                    for m in measures}
             if min(gap.values()) < 0 and max(gap.values()) <= 0:
                 metric = next(k for k in measures if gap[k] < 0)
-                label = "evidence window" if factor == "evidence_bytes" else "peer suggestions"
+                label = INTERVENTIONS[factor]
                 unit = metric.replace("_", " ")
                 hypothesis = f"Changing the {label} from {control} to {trial} will again reduce {unit}."
                 yield plan(before[0][0], factor, trial, observations, hypothesis, metric)
@@ -124,7 +144,7 @@ def propose(records):
         window = r["settings"]["limits"]["evidence_bytes"]
         reads = Counter((c["task"], c["witness_bytes"]) for c in tickets(r) if "witness_bytes" in c)
         for (node, size), count in reads.items():
-            if window < size <= 512000:
+            if window < size:
                 proposal = plan(r, "evidence_bytes", size,
                                 [dict(run=run, node=node, pages=count, witness_bytes=size)],
                                 "Fitting the reviewed witness in one evidence window will reduce role calls.")

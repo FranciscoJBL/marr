@@ -1,10 +1,10 @@
 """Execute explicitly selected, trusted research code in separate interpreter processes."""
 
-import json
 from pathlib import Path
 import subprocess
 import sys
 
+from .wire import loads
 from .kernel import encode, require
 from .proof import digest
 
@@ -34,7 +34,7 @@ PUBLISHED = {
 
 
 def published_identity(directory):
-    data = json.loads((directory / "problem.json").read_text(encoding="utf-8"))
+    data = loads((directory / "problem.json").read_text(encoding="utf-8"))
     return PUBLISHED.get(digest(encode(data).encode()))
 
 
@@ -42,6 +42,8 @@ class Researchers:
     """Execute two separate trusted programs, using one protocol for all research."""
 
     offline = True
+
+    timeout = 90
 
     def __init__(self, directory):
         self.directory = Path(directory).resolve(strict=True)
@@ -81,12 +83,12 @@ class Researchers:
         try:
             proc = subprocess.run([sys.executable, "-I", "-B", str(program)],
                                   input=encode(arg).encode(), cwd=self.directory,
-                                  capture_output=True, timeout=90)
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=self.timeout)
         except subprocess.TimeoutExpired as exc:
-            raise RuntimeError(f"{role} exceeded 90 seconds") from exc
+            raise RuntimeError(f"{role} exceeded {self.timeout} seconds") from exc
         if proc.returncode:
-            raise RuntimeError(f"{role} failed: {proc.stderr.decode('utf-8', 'replace')[-400:]}")
-        return json.loads(proc.stdout)
+            raise RuntimeError(f"{role} exited with status {proc.returncode}")
+        return loads(proc.stdout)
 
 
 class Census(Researchers):

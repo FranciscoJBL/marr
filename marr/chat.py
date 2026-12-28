@@ -7,8 +7,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from .kernel import encode, require
+from .kernel import require
+from .wire import loads, packet
 from .decisions import guidance
+
+
+class TransportError(RuntimeError):
+    """A sanitized provider condition. Never wrap arbitrary exception text here."""
 
 
 class BadResponse(RuntimeError):
@@ -19,19 +24,17 @@ def decode_reply(text):
     """Remove a single unambiguous outer fence. Never infer values or choose between objects."""
     if not isinstance(text, str):
         raise BadResponse("Expected JSON text")
-    fence = re.fullmatch(r"\s*```(?:json)?\s*\n(.*?)\n\s*```\s*", text, re.I | re.S)
-
-    def distinct(items):
-        result = dict(items)
-        if len(result) != len(items):
-            raise BadResponse("Duplicate JSON key")
-        return result
-
+    raw = text.removeprefix("\ufeff").strip()
+    for mark in ("```", "~~~"):
+        if raw.startswith(mark) and raw.endswith(mark):
+            inner = raw[len(mark):-len(mark)].strip()
+            raw = re.sub(r"^(?:json|application/json)\s*(?=\{)", "", inner, flags=re.I)
+            break
     try:
-        result = json.loads(fence[1] if fence else text, object_pairs_hook=distinct)
+        result = loads(raw)
         if type(result) is not dict:
             raise BadResponse("Expected one JSON object")
-        encode(result)  # Reject non-finite numbers, including overflowing exponents.
+        packet(result).encode("utf-8")
         return result
     except json.JSONDecodeError as exc:
         raise BadResponse(f"Invalid JSON at line {exc.lineno}, column {exc.colno}. {exc.msg}") from exc
@@ -56,35 +59,48 @@ class Chat:
         require(not key_env or self.key, "Provider key environment variable is missing")
         self.timeout = cfg["limits"]["request_seconds"]
         limits = cfg["limits"]
+        self.response_bytes = limits["response_bytes"]
         self.output = limits["max_output_tokens"] or max(1, limits["max_tokens"] // limits["max_parallel"])
 
     def prepare(self, role, model, ctx):
         instruction = guidance(role, ctx)
         return {"model": model, "max_completion_tokens": self.output, "messages": [
             {"role": "system", "content": instruction},
-            {"role": "user", "content": encode(ctx)}]}
+            {"role": "user", "content": packet(ctx)}]}
 
     def send(self, body):
         headers = {"Content-Type": "application/json"}
         if self.key:
             headers["Authorization"] = "Bearer " + self.key
-        request = urllib.request.Request(self.endpoint, data=encode(body).encode(), headers=headers)
+        request = urllib.request.Request(self.endpoint, data=packet(body).encode(), headers=headers)
         try:
             with urllib.request.build_opener(NoRedirect).open(request, timeout=self.timeout) as res:
-                raw = res.read(2_000_001)
+                raw = res.read(self.response_bytes + 1)
         except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"Provider HTTP {exc.code}") from None
+            raise TransportError(f"Provider HTTP {exc.code}") from None
         except OSError:
-            raise RuntimeError("Provider unavailable or connection failed") from None
-        if len(raw) > 2_000_000:
-            raise RuntimeError("Oversized provider response")
-        envelope = json.loads(raw)
+            raise TransportError("Provider unavailable or connection failed") from None
+        if len(raw) > self.response_bytes:
+            raise TransportError(f"Provider response exceeds {self.response_bytes} bytes. Usage unconfirmed.")
+        try:
+            envelope = loads(raw)
+        except (ValueError, RecursionError):
+            raise TransportError("Unreadable provider envelope. Usage unconfirmed.") from None
         require(type(envelope) is dict, "Invalid provider response")
         return envelope
 
     @staticmethod
     def parse(envelope):
         try:
-            return decode_reply(envelope["choices"][0]["message"]["content"])
+            choices = envelope["choices"]
+            if not isinstance(choices, list) or len(choices) != 1:
+                raise BadResponse("Expected one completion")
+            content = choices[0]["message"]["content"]
+            if isinstance(content, list):
+                if not all(isinstance(p, dict) and p.get("type") in ("text", "output_text")
+                           and isinstance(p.get("text"), str) for p in content):
+                    raise BadResponse("Expected text content parts")
+                content = "".join(p["text"] for p in content)
+            return decode_reply(content)
         except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise BadResponse("Expected a JSON object in choices[0].message.content") from exc

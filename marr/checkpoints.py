@@ -94,9 +94,10 @@ class Snapshots:
         for node in record["problems"].values():
             if node["status"] not in archive.TERMINAL:
                 node.update(next=node["status"], status="paused")
-        record.update(status="paused", interrupted=sorted(pending))
+        record.update(status="paused", interrupted=sorted(pending), stop_codes=["interrupted"])
         usage = record["usage"]
         if engine.round.remote:
+            record["stop_codes"].append("unreconciled_usage")
             # The caller cannot know how much an interrupted dispatch ultimately cost.
             usage.update(total_tokens=None, cost_usd=None, blocked=True,
                          unconfirmed_reservation=usage["unconfirmed_reservation"] + engine.round.ledger.reserved,

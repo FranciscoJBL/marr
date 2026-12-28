@@ -86,8 +86,10 @@ class Triangular:
                                       predicate="2 * answer == data['n'] * (data['n']+1)"))
         candidate = ctx["candidate"]
         part = ctx.get("resource")
+        # Ask for two adjacent pages when the series spans more than one window.
+        length = max(1, ctx["evidence_bytes"] // 2) if "evidence_bytes" in ctx else 512
         if not part:
-            return dict(read=candidate["evidence_id"], note="Check the ordered series.")
+            return dict(read=candidate["evidence_id"], length=length, note="Check the ordered series.")
         start, end = part["offset"], part["next_offset"]
         if start:
             assert ctx["previous_resources"][0]["next_offset"] == start
@@ -96,7 +98,7 @@ class Triangular:
         if part["text"] != expected[start:end] or part["size"] != len(expected):
             return dict(accept=False, reason="Incorrect terms.")
         if end < len(expected):
-            return dict(read=part["id"], offset=end)
+            return dict(read=part["id"], offset=end, length=length)
         return dict(accept=candidate["answer"] == n*(n+1)//2, reason="Checked terms and paired endpoints.")
 
 
@@ -434,8 +436,15 @@ class Problems(unittest.TestCase):
                 Research({"limits": {key: 1}}, Factorization())
 
     def test_paper_and_review_link_to_subcases(self):
+        class Reviewed(Factorization):
+            def ask(self, role, model, ctx):
+                decision = super().ask(role, model, ctx)
+                if role == "verifier" and ctx["id"] == "R":
+                    decision["negative_control"] = not ctx["candidate"]["answer"]
+                return decision
+
         directory = self.dir / "factorization"
-        self.solve(Factorization(discover=True), output=directory / "results")
+        self.solve(Reviewed(discover=True), output=directory / "results")
         (directory / "problem.json").write_text(encode(PRIME))
         (directory / "analysis.md").write_text(
             "# Parity\n\n## Abstract\nTest compositeness.\n\n## Method\nDivide by two.\n\n"

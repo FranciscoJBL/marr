@@ -1,9 +1,9 @@
 """One compact, checked receipt for the coordinating chat."""
 
-import json
 from collections import Counter
 from pathlib import Path
 
+from .replay import read_report
 from .archive import inspect
 from .checkpoints import active, source
 from .config import goal
@@ -12,19 +12,19 @@ from .kernel import encode, require
 from .meter import measurements, tickets
 
 
-def audit(directory, expected=None):
+def audit(directory, expected=None, *, attachment_bytes=None):
     if active(directory):
         # Recovery snapshots deliberately represent the state *after* an interruption.
         # They may also rotate under a reader. Leave the live graph to the monitor.
         return dict(status="running", stop=None, replayed=False,
                     tree=str(Path(directory) / "tree.json"))
     path = source(directory)
-    report = json.loads((path / "report.json").read_text(encoding="utf-8"))
+    report = read_report(path)
     require(report["version"] == 5, "Audit requires a v1 archive")
     root = report["root"]
     if expected is not None:
         require(encode(goal(expected)) == encode(root["goal"]), "Changed question")
-    _, certificates = inspect(report, path)
+    _, certificates = inspect(report, path, attachment_bytes=attachment_bytes)
     status = report["status"]
     measurements(report)
     usage = report["usage"]
@@ -48,7 +48,10 @@ def audit(directory, expected=None):
         decisions = dict(Counter(t["role"] for t in calls[:count]))
     reason = root.get("reason", "")
     category = status
-    if status == "paused":
+    if status == "paused" and "stop_codes" in report:
+        category = report["stop_codes"][0]
+    elif status == "paused":
+        # Before structured stop codes, reports preserved only the human explanation.
         if "interrupted" in report:
             category = "interrupted"
         elif usage.get("unconfirmed_reservation") or "zero provider usage" in reason:
@@ -93,6 +96,7 @@ def audit(directory, expected=None):
         result["host_decisions"] = usage.get("host_decisions")
     if status == "paused":
         result["pending"] = root.get("next")
+        result["stop_codes"] = report.get("stop_codes", [category])
     for key in ("answer", "assumptions", "missing"):
         if key in result and len(encode(result[key])) > 4096:
             result.pop(key)

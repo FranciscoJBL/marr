@@ -46,10 +46,12 @@ def grade(problem, oracle, answer):
                 check_shape(spec["answer_schema"], answer)
             except Invalid:
                 return "incorrect"
-    judgment = verify(dict(level=0, contract=semantic_rule(oracle, 0), data=problem["data"], answer=scalar(answer)))
+    boolean = any(spec.get("answer_schema") == "bool" for spec in (problem, problem.get("contract", {}), oracle))
+    judgment = verify(dict(level=0, contract=semantic_rule(oracle, 0), data=problem["data"],
+                           answer=answer if boolean else scalar(answer)))
     if judgment["accepted"]:
         return "correct"
-    return "incorrect" if judgment["reason"].startswith("Failed clause:") else "ungradable"
+    return "incorrect" if judgment["code"] == "rejected" else "ungradable"
 
 
 def round_result(batch, label, arm, problem, oracle, prior):

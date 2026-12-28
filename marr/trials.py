@@ -11,7 +11,7 @@ from .coordination import fingerprint
 from .engine import Research
 from .experiments import annotate, history, record, relative, select
 from .kernel import encode, require
-from .reflection import arm, load, reflect
+from .reflection import applicable, arm, load, reflect
 
 
 def choose(report, requested):
@@ -33,8 +33,9 @@ def controls(batch, item, sources):
     settings = deepcopy(batch.settings)
     if batch.programs:
         # Allow only the resource settings exposed by the local study CLI.
-        for key in ("max_agents", "max_parallel", "evidence_bytes"):
-            settings["limits"][key] = expected["limits"][key]
+        for key in ("max_agents", "max_parallel", "evidence_bytes", "verify_seconds", "study_seconds"):
+            if key in expected["limits"]:
+                settings["limits"][key] = expected["limits"][key]
     peer = expected["peer_hints"]
     require(profile(config(settings), batch.programs, peer) == expected,
             "Provide the original study programs or matching provider and budget")
@@ -49,8 +50,8 @@ def controls(batch, item, sources):
     elif factor == "peer_hints":
         peer = design["trial"]
     else:
-        require(factor == "evidence_bytes", "Unsupported intervention")
-        trial["limits"]["evidence_bytes"] = design["trial"]
+        require(applicable(expected, factor), "Unsupported intervention")
+        trial["limits"][factor] = design["trial"]
     config(trial)
     arms.append((trial, peer, reuse))
     return original["root"]["goal"], arms

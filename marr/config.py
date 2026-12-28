@@ -3,7 +3,7 @@
 from dataclasses import asdict, dataclass
 import math
 import re
-from .kernel import bounded, encode, require
+from .kernel import Invalid, bounded, require
 from .schema import schema
 
 
@@ -13,17 +13,20 @@ ROLES = ("researcher", "verifier", "validator")
 def goal(raw, *, child=False):
     require(type(raw) is dict, "Problem must be an object")
     allowed = {"problem", "success", "data", "answer_schema"} | (set() if child else {"contract"})
-    require(set(raw) <= allowed, "Unknown problem fields")
+    require(set(raw) <= allowed, "Unknown problem fields: " + ", ".join(sorted(str(k) for k in set(raw) - allowed)))
     for k in ("problem", "success"):
-        require(type(raw.get(k)) is str and 0 < len(raw[k].strip()) <= 12000, f"Missing or oversized field {k}")
-    require(len(encode(raw)) <= 220000, "Problem too large")
+        require(type(raw.get(k)) is str and raw[k].strip(), f"Expected nonempty {k}")
     if "answer_schema" in raw:
         schema(raw["answer_schema"])
         rule = raw.get("contract")
         if type(rule) is dict:
             require(rule.get("answer_schema", raw["answer_schema"]) == raw["answer_schema"],
                     "Cannot replace the problem answer_schema")
-    return {**raw, "data": bounded(raw.get("data", {}))}
+    data = raw.get("data", {})
+    try:
+        return {**raw, "data": bounded(data)}
+    except Invalid as exc:
+        raise Invalid(f"Invalid data field. {exc}") from exc
 
 
 @dataclass(frozen=True)
@@ -32,23 +35,28 @@ class Limits:
     verify_seconds: int = 5
     request_seconds: int | None = None
     max_tokens: int = 32000
+    reserve_tokens: int = 0
     max_output_tokens: int | None = None
     max_agents: int = 6
     evidence_bytes: int = 16 * 1024
+    response_bytes: int = 2_000_000  # Bound untrusted HTTP bodies before decoding.
+    study_seconds: int | None = 90  # Local process deadline. Explicit null disables it.
+    attachment_bytes: int = 16 * 1024 * 1024
 
     @classmethod
     def parse(cls, raw):
         ranges = {
-            "evidence_bytes": (1, 512000),
+            "attachment_bytes": (0, None),
+            "evidence_bytes": (1, None), "response_bytes": (1, None), "study_seconds": (1, None),
             "max_parallel": (1, 64), "verify_seconds": (1, 120), "request_seconds": (1, 1800),
-            "max_tokens": (0, None), "max_output_tokens": (1, None), "max_agents": (0, 10000),
+            "reserve_tokens": (0, None), "max_tokens": (0, None), "max_output_tokens": (1, None), "max_agents": (0, 10000),
         }
         require(type(raw) is dict and raw.keys() <= ranges.keys(),
                 "Only resource limits apply in v1. Use " + ", ".join(ranges))
         lim = cls(**raw)
         for key, value in asdict(lim).items():
             low, high = ranges[key]
-            if value is None and key in ("request_seconds", "max_output_tokens"):
+            if value is None and key in ("request_seconds", "max_output_tokens", "study_seconds"):
                 continue
             require(type(value) is int and value >= low and (high is None or value <= high),
                     f"Invalid {key}")
@@ -57,7 +65,8 @@ class Limits:
 
 def config(raw):
     require(type(raw) is dict and set(raw) <= {"web", "trace", "mode", "backend", "models", "roles", "limits",
-            "distinct_reviewer_model", "plan_budget", "endpoint", "key_env", "prices"}, "Invalid configuration")
+            "distinct_reviewer_model", "plan_budget", "endpoint", "key_env", "prices",
+            "attachment_directory"}, "Invalid configuration")
     require(raw.get("trace", "full") in ("full", "metadata"), "Unknown trace level")
     require(raw.get("mode", "research") == "research",
             "Only research runs are supported. Remove the old mode setting.")
@@ -108,9 +117,14 @@ def config(raw):
     else:
         require("plan_budget" not in raw, "Plan budgets require the plan backend")
     limits = asdict(Limits.parse(supplied))
+    require(not limits["reserve_tokens"] or
+            (backend == "plan" and limits["reserve_tokens"] <= limits["max_tokens"]),
+            "reserve_tokens must fit within the authorized plan budget")
     return {**raw, "mode": "research", "prices": prices, "backend": backend, "roles": roles, "models": models,
             "limits": limits, "distinct_reviewer_model": distinct}
 
 
 class Exhausted(Exception):
-    pass
+    def __init__(self, reason, code="pending"):
+        self.code = code
+        super().__init__(reason)

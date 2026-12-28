@@ -1,9 +1,9 @@
 """Opt-in experiment memory. Replay evidence before trusting any historical verdict."""
 
 from collections import defaultdict
-import json
 from pathlib import Path
 
+from .wire import loads
 from .coordination import fingerprint
 from .kernel import encode, require
 from .reflection import reflect
@@ -47,7 +47,7 @@ def history(file):
     if file.exists():
         with file.open(encoding="utf-8") as rows:
             for line in rows:
-                row = json.loads(line)
+                row = loads(line)
                 key = row["id"]
                 paths = [resolve(file, name) for name in row["paths"]]
                 report = reflect(paths[:-2], paths[-2:])

@@ -65,7 +65,7 @@ def _check(result, directory, partial):
                             "Regression belongs to a different target")
                 test = {**payload(n, probe["answer"]), "contract": audit["contract"]}
                 try:
-                    code = Compiler().build(test)
+                    code = Compiler().build(test, legacy=True)
                 except (ValueError, SyntaxError, TypeError, RecursionError):
                     require(probe["compiled"] is False and not probe["passed"], "Incorrect compile record")
                     require("regression" not in probe or not audit["cleared"], "Uncompiled regression")
@@ -134,7 +134,7 @@ def _check(result, directory, partial):
             code = (directory / relative).read_bytes()
             require(digest(code) == att["sha256"], "File changed " + relative)
             proof = payload(n, att["answer"])
-            require(render(proof) == code, "Certificate could not be reproduced: " + relative)
+            require(render(proof, legacy=True) == code, "Certificate could not be reproduced: " + relative)
             require(att["stage"] in ("verify", "review"), "Invalid verification stage")
             ok, why = verifier.check(proof, code)
             require(ok == (att["stage"] == "review"), f"{relative} did not reproduce the verdict. {why}")
