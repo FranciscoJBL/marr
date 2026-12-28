@@ -51,7 +51,8 @@ def guidance(role, ctx):
                      'A heuristic guides search. Failure to find a witness proves no impossibility. '
                      'Return "hypothesis", "falsifier" and "scope" as strings plus "contract". '
                      'Specify what the code checks and what requires independent judgment. '
-                     'Use structured observables for required conclusions. Leave prose for evidence. '
+                     'Encode verdicts in checkable fields. Keep explanations in the separate top-level "evidence" '
+                     'beside "answer". Free text inside the answer can contradict every checked value. '
                      'Derive checks from evidence, never hard-code conclusions. Omit any solution.')
         if ctx.get("level"):
             lines.append('Design calibration for the requested method. ' + CASES)
