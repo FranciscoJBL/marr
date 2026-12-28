@@ -12,7 +12,7 @@ from .chat import BadResponse
 from .checkpoints import Snapshots
 from .config import Exhausted, config, goal
 from .coordination import Knowledge, fingerprint, obligation
-from .decisions import check_spec, parse_candidate, text
+from .decisions import check_proposal, check_spec, parse_candidate, text
 from .delivery import page
 from .evidence import Discovery
 from .kernel import Invalid, encode, require
@@ -180,6 +180,8 @@ class Research:
         if n["level"]:
             try:
                 check_spec(c["answer"], n["level"] - 1)
+                if self.agentic and n["level"] == 1:
+                    check_proposal(c["answer"])
                 require("answer_schema" not in c["answer"], "Set answer_schema on the target, not a calibration answer")
             except (ValueError, SyntaxError) as exc:
                 raise Invalid(f"This dependency requires an executable contract in answer. {exc}") from exc
@@ -197,7 +199,10 @@ class Research:
             return
         if "answer_schema" in n["goal"] and type(rule) is dict and "answer_schema" in rule:
             require(rule["answer_schema"] == n["goal"]["answer_schema"], "Cannot replace the problem answer_schema")
-        n.update(contract=check_spec(rule, n["level"]), origin=origin)
+        check_spec(rule, n["level"])
+        if self.agentic and not n["level"] and origin == "proposed":
+            check_proposal(rule)
+        n.update(contract=rule, origin=origin)
         if origin != "dependency":
             n.pop("method_source", None)
 
@@ -338,6 +343,7 @@ class Research:
         hints = {
             "String too long": "Witness strings allow 16384 characters each. Use a compact witness and refs for files.",
             "Certificate too large": "The certificate payload allows 512000 encoded bytes. Reduce the witness.",
+            "Unsupported syntax: List": "No list literals in predicates. Iterate over data, answer or range instead.",
             "Contract too large": "Contracts allow 160000 encoded bytes.",
             "Missing or oversized predicate": "Supply a predicate between 1 and 8192 characters.",
         }

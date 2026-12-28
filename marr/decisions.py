@@ -18,7 +18,7 @@ SCOPE_FIELDS = ("validation_scope", "positive_control", "positive_reason", "posi
 RULE = ('{"kind":"python","format":"...","predicate":"boolean on data and answer"}. '
         'Use kind "claim" for answer["value"] (bool as 1/0), answer["evidence"], answer["refs"]. '
         'Indexing, integer + - * // %, same-type comparisons, and/or/not, if/else, generators. '
-        + ', '.join(sorted(FUNCS - {"range"})) + ' take one argument, range takes 1-3. No **, methods or imports.')
+        + ', '.join(sorted(FUNCS - {"range"})) + ' take one argument, range takes 1-3. No **, methods, imports or list/tuple literals.')
 
 DETAILS = ("Values are integers, strings, lists or dictionaries. Use int/str/bool literals only. "
            "Aggregates take one list, range or generator. "
@@ -70,21 +70,18 @@ def guidance(role, ctx):
     else:
         lines.append('Answer directly when ready with "answer" and reproducible "evidence" (text, object or list).')
         if ctx.get("stage"):
-            if ctx["stage"] == "measure":
-                lines.append('Resolve this scoped question independently. Compute or test it directly if possible.')
-            else:
-                lines.append('Choose the next step before running an exploratory search. A direct derivation is enough.')
-            lines.append('When uncertain, return one decision-changing experiment before trying a strategy: '
-                         '{"hypothesis":"prediction","test":{"problem":"neutral smaller question",'
-                         '"success":"what to measure, including answer shape"},"check":"predicate on its answer"}. '
-                         'The test inherits data. Its reviewed answer is checked separately (bool as 1/0).')
+            lines.append('Measure independently. Compute directly if possible.' if ctx["stage"] == "measure"
+                         else 'Choose the next step before exploratory search.')
+            lines.append('If uncertain, first return a test that changes your next step: '
+                         '{"hypothesis":"prediction","test":{"problem":"neutral subquestion",'
+                         '"success":"checkable measurement and shape"},"check":"predicate on its answer"}. '
+                         'Inherits data. Predict the reviewed result (bool as 1/0).')
             if ctx.get("hypothesis", {}).get("subject"):
-                lines.append('Use the observation to decide. A failed prediction rules out only that prediction. '
-                             'Change course or answer. Inconclusive means untested. Do not repeat the same test.')
-        lines.append('For a missing prerequisite use "need":[{"problem":"...","success":"...","why":"..."}] '
+                lines.append('Use the observation. Failure refutes only that prediction. Inconclusive leaves it open. '
+                             'Change course or answer.')
+        lines.append('For prerequisites use "need":[{"problem":"...","success":"...","why":"..."}] '
                      'or "need":[{"purpose":"validation","why":"..."}] for a missing check. '
-                     'When a strategy fails, retain the constraint and pursue the next viable route. '
-                     'Use {"dead_end":"reason"} only when no feasible work remains.')
+                     'Preserve failed approaches in why. Use {"dead_end":"reason"} only if no route remains.')
         discovery = "peer" in ctx or ctx.get("resource", {}).get("id") == "tree" or "formats" in ctx
         if discovery and not ctx.get("level"):
             lines.append('Peer hints are leads. Check scope. Link necessary work on the same data with '
@@ -190,6 +187,32 @@ def check_spec(spec, level):
             raise Invalid("Unsupported syntax: Pow (**). Use integer multiplication or a checked recurrence.") from exc
         raise
     return spec
+
+
+def check_proposal(spec):
+    """Reject pure label matching in a new agent-authored rule. Review still judges sufficiency."""
+    if spec["kind"] not in ("python", "claim"):
+        return
+    expr = ast.parse("(\n" + spec["predicate"] + "\n)", mode="eval").body
+
+    def literal(node):
+        return isinstance(node, ast.Constant) or (isinstance(node, ast.UnaryOp)
+                and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant))
+
+    def labels(node):
+        if isinstance(node, ast.BoolOp):
+            return all(labels(term) for term in node.values)
+        if not (isinstance(node, ast.Compare) and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq)):
+            return False
+        field, value = node.left, node.comparators[0]
+        if literal(field):
+            field, value = value, field
+        while isinstance(field, ast.Subscript) and literal(field.slice):
+            field = field.value
+        return literal(value) and isinstance(field, ast.Name) and field.id == "answer"
+
+    require(not labels(expr), "This check only repeats answer labels. Derive the result from data or "
+            "check a witness. For a fixed answer shape use kind claim to inspect answer['evidence'].")
 
 
 def scalar(value):

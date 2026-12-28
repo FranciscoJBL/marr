@@ -45,6 +45,8 @@ The engine applies `check` to the child's reviewed answer and data (boolean answ
 
 For agent decisions, `stage` distinguishes choosing a direction from measuring an assigned question. A direct answer can finish in either stage. Dispatch each host decision in isolation. The engine controls transitions between replies. It cannot inspect a worker's private reasoning or enforce when a worker yields. If an unpinned certificate exhausts the interpreter or times out, the method is withdrawn and the witness retained. A cheaper equivalent method can be supplied or investigated. Input checks stay pinned.
 
+A prediction may compare the result to a constant. An agent-authored certificate must do more. The runtime returns direct equality checks against literal labels (including combinations of those comparisons) for correction. The guard applies to new proposals, including contracts supplied for children. It leaves user-supplied checks and historical archives intact. This narrow diagnostic cannot detect every weak predicate. The independent verifier must still examine the method and its scope.
+
 ### Prerequisites
 
 ```json

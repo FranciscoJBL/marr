@@ -154,6 +154,24 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(r["root"]["method_source"], "P1")
         self.assertEqual(audit(self.out)["answer"], 16)
 
+    def test_agent_cannot_certify_labels_even_if_a_matching_prediction_is_legitimate(self):
+        proposed = dict(hypothesis="The total is sixteen.", check="answer == 16",
+                        test=dict(problem="Measure the subtotal.", success="Return an integer.",
+                                  data={"xs": [3, 5]}, contract=dict(kind="python", format="label",
+                                                                predicate="answer == 8")))
+        raw = dict(answer={"total": 16, "sign": 1}, evidence="Add the three values.",
+                   contract=dict(kind="python", format="labels",
+                                 predicate="answer['total'] == 16 and 1 == answer['sign']"))
+        rule = dict(raw["contract"], predicate="answer['total'] == sum(data['xs']) and answer['sign'] == 1")
+        accepted = dict(accept=True, reason="Sum is positive and equals sixteen.",
+                        negative_control={"total": 15, "sign": 1}, no_alternative="Exact fields.")
+        r = self.fixture([proposed, raw, dict(contract=rule), accepted])
+        self.assertEqual(r["usage"]["repairs"], 2)
+        self.assertEqual(r["root"]["dependencies"], {})
+        self.assertEqual(self.inputs[2]["candidate"]["answer"], raw["answer"])
+        self.assertIn("only repeats answer labels", self.inputs[2]["repair"])
+        self.assertEqual(audit(self.out)["answer"], raw["answer"])
+
     def test_blocked_strategy_with_a_need_keeps_work_and_review_in_one_round(self):
         change = dict(problem="What is the subtotal without the last entry?",
                       success="Add the first two terms.", data={"xs": [3, 5]},

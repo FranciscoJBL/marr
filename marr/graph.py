@@ -1,7 +1,7 @@
 """Own problem creation, identity and cycle-free attachment of dependency batches."""
 
 from .coordination import target_id
-from .decisions import check_spec, dependency, signature, text
+from .decisions import check_proposal, check_spec, dependency, signature, text
 from .kernel import require
 
 
@@ -32,6 +32,8 @@ def attach(engine, parent, requests, *, obstacle=None):
             source = request["id"]
             request = engine.peers.expand(parent, request, engine.nodes)
         spec, why = dependency(parent, request)
+        if engine.agentic and not linked and "contract" in spec["goal"]:
+            check_proposal(spec["goal"]["contract"])
         if obstacle:
             why = text(f"{why}\nBlocked approach: {obstacle}", "why")
             request = dict(request, why=why)
