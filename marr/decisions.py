@@ -47,6 +47,8 @@ def guidance(role, ctx):
     if role == "validator":
         lines.append('Design a test BEFORE solving. State what observation distinguishes the hypothesis from its '
                      'rival. Prefer a cheap decisive witness or bound to repeating an expensive search. '
+                     'For measurements accept valid results on either side of a target in the data unless '
+                     'this question requires meeting it. '
                      'For experiments fix the baseline, matched conditions, metric and uncertainty. '
                      'A heuristic guides search. Failure to find a witness proves no impossibility. '
                      'Return "hypothesis", "falsifier" and "scope" as strings plus "contract". '
@@ -109,7 +111,8 @@ def guidance(role, ctx):
             lines.append('If uncertain, first return a test that changes your next step: '
                          '{"hypothesis":"prediction","test":{"problem":"neutral subquestion",'
                          '"success":"checkable measurement and shape"},"check":"predicate on its answer"}. '
-                         'Inherits data. Predict the reviewed result (bool as 1/0).')
+                         'Inherits data. Write a boolean check such as answer <= 10. A direct scalar comparison '
+                         'can use an object’s value field. Boolean answers use 1/0.')
             if ctx.get("hypothesis", {}).get("subject"):
                 lines.append('Use the observation. Failure refutes only that prediction. Inconclusive leaves it open. '
                              'Change course or answer.')
